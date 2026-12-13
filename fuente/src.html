@@ -29,9 +29,8 @@ input[type=file]{padding:8px}
 :focus-visible{outline:3px solid var(--red);outline-offset:1px}
 button{font:600 16px "Inter Tight",Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;cursor:pointer}
 #dl{background:var(--red);color:#fff;width:100%;margin-top:16px}
-#dxf,#dxfz{background:var(--ink);color:var(--bg);width:100%;margin:8px 0 0}
-#dxf{margin-bottom:6px}
-#dl:disabled,#dxf:disabled,#dxfz:disabled{opacity:.45;cursor:not-allowed}
+#dxf{background:var(--ink);color:var(--bg);width:100%;margin:8px 0 6px}
+#dl:disabled,#dxf:disabled{opacity:.45;cursor:not-allowed}
 .link{background:none;color:var(--red);text-decoration:underline;padding:0 4px;min-height:0}
 .stage{align-self:start;background:var(--desk);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:10px}
 #sheet{width:100%;height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25);display:block}
@@ -111,9 +110,8 @@ fieldset{border:0;margin:0;padding:0}
 </div>
 
 <button id="dl" type="submit" disabled>Descargar PDF</button>
-<button id="dxfz" type="button" disabled>Descargar DXF (.zip)</button>
 <button id="dxf" type="button" disabled>Descargar script para AutoCAD (.txt)</button>
-<small id="cadHint">Los dos dibujan el polígono, la grilla y las coordenadas en UTM reales, en las capas de tu plantilla. DXF: descomprime el .zip y ábrelo. Script: cámbiale la extensión a .scr y ejecútalo con el comando SCRIPT.</small>
+<small id="cadHint">Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma un layout "LAMINAS GEOMATICA" con todas las láminas, cada una con su plantilla y su ventana a escala. Cámbiale la extensión a .scr y ejecútalo con el comando SCRIPT.</small>
 </fieldset>
 <div id="prog" class="hide"><progress id="bar" value="0" max="1"></progress><button id="cancel" type="button" class="ghost">Cancelar</button></div>
 <div class="msg warn ask hide" id="ask" role="alertdialog" aria-labelledby="askTxt"><p id="askTxt"></p><button id="askOk" type="button" class="yes"></button><button id="askNo" type="button" class="ghost">No, volver</button></div>
@@ -138,6 +136,8 @@ fieldset{border:0;margin:0;padding:0}
  The format of the Font data in this distribution was originally created by James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821 (mit-eddie!ci-dandelion!hurt).
  SVG conversion by Windell H. Oskay, www.evilmadscientist.com -->
 <script type="application/json" id="hershey">__HERSHEY__</script>
+<!-- la misma plantilla como polilíneas y rellenos para el bloque de AutoCAD (fuente/cadtpl.py), en puntos A1 con y hacia arriba -->
+<script type="application/json" id="cadtpl">__CAD__</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -152,6 +152,8 @@ const FIELDS = ['scale', 'cell', 'size', 'orient', 'cw', 'ch', 'zone', 'hemi', '
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 const TPL = JSON.parse($('tpl').textContent);
 const HER = JSON.parse($('hershey').textContent);
+const CAD = JSON.parse($('cadtpl').textContent);
+const CAD_HINT = 'Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma un layout "LAMINAS GEOMATICA" con todas las láminas, cada una con su plantilla y su ventana a escala.';
 // txt.shx digits on a 4×6 grid (grid labels of the original)
 const TXT = { '0': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0'], '1': ['1,5 2,6 2,0', '1,0 3,0'], '2': ['0,5 1,6 3,6 4,5 4,4 0,0 4,0'], '3': ['0,5 1,6 3,6 4,5 4,4 3,3 4,2 4,1 3,0 1,0 0,1', '1,3 3,3'], '4': ['3,0 3,6 0,2 4,2'], '5': ['4,6 0,6 0,3 3,3 4,2 4,1 3,0 1,0 0,1'], '6': ['3,6 1,6 0,5 0,1 1,0 3,0 4,1 4,2 3,3 0,3'], '7': ['0,6 4,6 1,0'], '8': ['1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3 1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3'], '9': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,4 1,3 4,3'] };
 let rings = [];
@@ -248,20 +250,21 @@ function build(view) {
   for (const r of U) map += pl([...r, r[0]].map(p => [X(p[0]), Y(p[1])]), `class="poly" stroke="${esc($('color').value)}" stroke-width="${(0.12 / sf).toFixed(4)}" stroke-linejoin="round"`);
 
   // title block values (positions taken from the original DWG)
-  let tb = '';
+  let tb = ''; const texts = [];          // also kept for the AutoCAD layout (same positions, real TEXT)
+  const R = (t, x, y, h) => (texts.push(['r', t, x + dx, y + dy, h, 1]), romans(t, x, y, h)), B = (t, x, y, h, wf = 1) => (texts.push(['b', t, x + dx, y + dy, h, wf]), boldText(t, x, y, h, wf));
   const dist = $('dist').value.trim().toUpperCase(), cut = dist.length > 9 && dist.lastIndexOf(' ', 9) > 0 ? dist.lastIndexOf(' ', 9) : -1;
-  if (cut > 0) { tb += romans(dist.slice(0, cut), 1972.5, 1428.7, 7.27) + romans(dist.slice(cut + 1), 1972.7, 1440.5, 7.27); }
-  else tb += romans(dist, 1972.5, 1434.6, 7.27);
-  tb += romans($('prov').value.toUpperCase(), 1972.4, 1458.6, 7.27);
-  tb += romans($('dep').value.toUpperCase(), 1972.6, 1486.8, 7.27);
-  tb += romans(zone + (south ? ' SUR' : ' NORTE'), 2120.3, 1490.2, 7.27);
-  tb += romans('ESCALA 1:' + scale, 2208.6, 1433.6, 7.27);
-  tb += romans($('date').value.toUpperCase(), 2207.4, 1482.6, 7.27);
+  if (cut > 0) { tb += R(dist.slice(0, cut), 1972.5, 1428.7, 7.27) + R(dist.slice(cut + 1), 1972.7, 1440.5, 7.27); }
+  else tb += R(dist, 1972.5, 1434.6, 7.27);
+  tb += R($('prov').value.toUpperCase(), 1972.4, 1458.6, 7.27);
+  tb += R($('dep').value.toUpperCase(), 1972.6, 1486.8, 7.27);
+  tb += R(zone + (south ? ' SUR' : ' NORTE'), 2120.3, 1490.2, 7.27);
+  tb += R('ESCALA 1:' + scale, 2208.6, 1433.6, 7.27);
+  tb += R($('date').value.toUpperCase(), 2207.4, 1482.6, 7.27);
   const lam = view && view.lam || $('sheetNo').value;
-  tb += romans(lam, 2271.9, 1591.3, 6.94);
-  tb += boldText($('title').value.toUpperCase(), 2101.5, 1352.2 + 5.66, 11.32);
-  tb += boldText($('name').value.toUpperCase(), 2098.8, 1377.6 + 5.66, 11.32);
-  tb += boldText($('code').value.toUpperCase(), 2248.3, 1554.8 + 7.48, 14.96, 0.75);
+  tb += R(lam, 2271.9, 1591.3, 6.94);
+  tb += B($('title').value.toUpperCase(), 2101.5, 1352.2 + 5.66, 11.32);
+  tb += B($('name').value.toUpperCase(), 2098.8, 1377.6 + 5.66, 11.32);
+  tb += B($('code').value.toUpperCase(), 2248.3, 1554.8 + 7.48, 14.96, 0.75);
 
   const frame = (x0, y0, x1, y1, w) => `<rect x="${f2(x0)}" y="${f2(y0)}" width="${f2(x1 - x0)}" height="${f2(y1 - y0)}" fill="none" stroke="#000" stroke-width="${w}"/>`;
   const svg = `<defs>${TPL.defs}<clipPath id="mapclip"><rect x="${fx}" y="${fy}" width="${f2(fw)}" height="${f2(fh)}"/></clipPath></defs>`
@@ -274,7 +277,7 @@ function build(view) {
   const best = SCALES.find(x => x >= fitScale) || Math.ceil(fitScale / 1000) * 1000;
   const aTot = U.reduce((t, r) => t + area(r), 0), pTot = U.reduce((t, r) => t + perim(r), 0);
   return { svg, W, H, Wmm, Hmm, scale, best, fits: fitScale <= scale, step, aTot, pTot, bw: (maxE - minE) * 1000 / scale, bh: (maxN - minN) * 1000 / scale, small: fw < 300 || H < 780, tw: fw / k, th: fh / k, minE, maxE, minN, maxN,
-    cad: { U, ve, vn, k, lam, e0: cE - fw / 2 / k, e1: cE + fw / 2 / k, n0: cN - fh / 2 / k, n1: cN + fh / 2 / k } };
+    cad: { U, ve, vn, k, lam, texts, W, H, Wmm, Hmm, sf, fx, fy, fw, fh, dx, dy, cE, cN, e0: cE - fw / 2 / k, e1: cE + fw / 2 / k, n0: cN - fh / 2 / k, n1: cN + fh / 2 / k } };
 }
 
 // does segment a-b touch the rectangle? (Liang–Barsky)
@@ -377,7 +380,7 @@ function render() {
   save();
   const stale = lastGen && lastGen.key !== dataKey();
   $('stale').classList.toggle('hide', !stale);
-  if (stale) { const s = $('stale'); s.replaceChildren(`Cambiaste datos después de descargar el ${{ pdf: 'PDF', script: 'script', dxf: 'DXF' }[lastGen.kind]}: ese archivo ya no coincide. `, linkBtn('Regenerar', () => run(lastGen.kind))); $('dlmsg').textContent = ''; }
+  if (stale) { const s = $('stale'); s.replaceChildren(`Cambiaste datos después de descargar el ${lastGen.kind === 'pdf' ? 'PDF' : 'script'}: ese archivo ya no coincide. `, linkBtn('Regenerar', () => run(lastGen.kind))); $('dlmsg').textContent = ''; }
   if (!rings.length) return;
   try {
     const key = ringsId + '|' + GEO.map(k => $(k).value).join('|');
@@ -389,7 +392,7 @@ function render() {
       $('cutBox').classList.add('hide'); $('lamBox').classList.add('hide'); $('sheet').innerHTML = ''; last = null;
       msg.className = 'msg warn'; msg.append(`A 1:${b.scale} saldrían unas ${fmt(planned.tooMany)} láminas o más. Revisa la escala (con una sola hoja entra a 1:${b.best}). `, linkBtn('Usar 1:' + b.best, () => { $('scale').value = b.best; render(); }));
       stat('Escala', '1:' + b.scale);
-      $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = true; return;
+      $('dl').disabled = $('dxf').disabled = true; return;
     }
     const sel = $('lam'), keep = Math.min(+sel.value || 0, views.length - 1);
     if (sel.options.length !== views.length) sel.replaceChildren(...views.map((v, i) => { const o = document.createElement('option'); o.value = i; o.textContent = 'Lámina ' + (i + 1) + ' de ' + views.length; return o; }));
@@ -405,7 +408,7 @@ function render() {
     else if (!b.fits) { msg.className = 'msg warn'; msg.append(`El polígono no cabe en la hoja a 1:${b.scale}. La escala más grande que entra es 1:${b.best}. `, use); }
     else if (b.best < b.scale) msg.append(`Cabe bien. La escala más grande que entra es 1:${b.best}. `, use);
     else msg.textContent = 'El polígono cabe en la hoja.';
-    $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = busy;
+    $('dl').disabled = $('dxf').disabled = busy;
   } catch (e) { $('msg').className = 'msg warn'; $('msg').textContent = 'No se pudo dibujar: ' + e.message; }
 }
 
@@ -415,7 +418,7 @@ function clearKmz() {
   $('sheet').innerHTML = ''; $('cut').innerHTML = ''; $('cutBox').classList.add('hide'); $('lamBox').classList.add('hide'); $('lam').replaceChildren();
   $('stats').replaceChildren(); $('dlmsg').textContent = ''; $('ask').classList.add('hide');
   $('msg').className = 'msg'; $('msg').textContent = 'Sube un archivo KMZ para ver el plano.';
-  $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = true;
+  $('dl').disabled = $('dxf').disabled = true;
   render();
 }
 $('rmFile').addEventListener('click', clearKmz);
@@ -459,56 +462,65 @@ async function makePdf(list, progress = () => {}) {
   }
   return doc;
 }
-// what goes to AutoCAD (script and DXF alike): model space in UTM metres, layers named as in the template
-function cadDraw(list, out) {
-  const { U, k } = list[0].cad, th = 6.24 / k;
-  out.lay('0POLIGONO WGS84', 2); out.lay('GRILLA', 8); out.lay('COORD', 7); if (list.length > 1) out.lay('LAMINAS', 6);
-  for (const r of U) out.pline('0POLIGONO WGS84', r);
+// AutoCAD script (AutoLISP entmake: immune to OSNAP). Model: polygon, grid and coordinates in UTM metres.
+// Layout "LAMINAS GEOMATICA": every sheet side by side in millimetres, each with the template block, its title-block texts
+// and a locked viewport at the chosen scale on its own cut (as in the company's own drawings: one layout, many sheets)
+function makeScript(list) {
+  const n4 = v => v.toFixed(4), R = v => Number.isInteger(v) ? v + '.0' : v, L = [], { U, k } = list[0].cad, th = 6.24 / k;
+  // scripts are read as ANSI: non-ASCII letters go as AutoCAD \U+XXXX codes
+  const str = t => String(t).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[^\x20-\x7e]/g, ch => '\\\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  const col = c => c === 0 ? '(62 . 7)' : `(420 . ${c})`;
+  const pts = (p, step = 1) => { const o = []; for (let i = 0; i < p.length; i += 8 * step) o.push(Array.from({ length: Math.min(8, (p.length - i) / step) }, (_, j) => step === 1 ? `(10 ${n4(p[i + j][0])} ${n4(p[i + j][1])})` : `(10 ${R(p[i + 2 * j])} ${R(p[i + 2 * j + 1])})`).join('')); return o; };
+  const lay = (n, c) => L.push(`(entmake '((0 . "LAYER")(100 . "AcDbSymbolTableRecord")(100 . "AcDbLayerTableRecord")(2 . "${n}")(70 . 0)(62 . ${c})(6 . "Continuous")))`);
+  const pline = (layer, p, w = 0) => { L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "${layer}")(100 . "AcDbPolyline")(90 . ${p.length})(70 . 1)(43 . ${n4(w)})`, ...pts(p), '))'); };
+  const text = (layer, x, y, h, t, rot = 0, style = 'Standard', center = false, wf = 1) => L.push(`(entmake '((0 . "TEXT")(8 . "${layer}")(7 . "${style}")(10 ${n4(x)} ${n4(y)} 0.0)(40 . ${n4(h)})(41 . ${n4(wf)})(1 . "${str(t)}")(50 . ${n4(rot * Math.PI / 180)})${center ? `(72 . 1)(11 ${n4(x)} ${n4(y)} 0.0)` : ''}))`);
+  const style = (n, f) => L.push(`(entmake '((0 . "STYLE")(100 . "AcDbSymbolTableRecord")(100 . "AcDbTextStyleTableRecord")(2 . "${n}")(70 . 0)(40 . 0.0)(41 . 1.0)(50 . 0.0)(71 . 0)(42 . 2.5)(3 . "${f}")(4 . "")))`);
+  const block = (name, items) => {           // template paths (A1 points, y up) as one block, defined once
+    L.push(`(entmake '((0 . "BLOCK")(2 . "${name}")(70 . 0)(10 0.0 0.0 0.0)))`);
+    for (const [c, w, fill, loops] of items) {
+      if (fill) {
+        L.push(`(entmake '((0 . "HATCH")(100 . "AcDbEntity")(8 . "0")${col(c)}(100 . "AcDbHatch")(10 0.0 0.0 0.0)(210 0.0 0.0 1.0)(2 . "SOLID")(70 . 1)(71 . 0)(91 . ${loops.length})`);
+        loops.forEach(([, p], i) => L.push(`(92 . ${i ? 2 : 7})(72 . 0)(73 . 1)(93 . ${p.length / 2})`, ...pts(p, 2), '(97 . 0)'));
+        L.push('(75 . 0)(76 . 1)(98 . 1)(10 0.0 0.0 0.0)))');
+      } else for (const [closed, p] of loops) L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "0")${col(c)}(100 . "AcDbPolyline")(90 . ${p.length / 2})(70 . ${closed})(43 . ${n4(w)})`, ...pts(p, 2), '))');
+    }
+    L.push(`(entmake '((0 . "ENDBLK")))`);
+  };
+
+  L.push('(vl-load-com)', '(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")');
+  lay('0POLIGONO WGS84', 2); lay('GRILLA', 8); lay('COORD', 7); lay('MEMBRETE', 7); if (list.length > 1) lay('LAMINAS', 6);
+  style('GEO_ROMANS', 'romans.shx'); style('GEO_ARIAL_N', 'arialbd.ttf');
+  for (const r of U) pline('0POLIGONO WGS84', r);
   for (const b of list) {
     const c = b.cad;
-    for (const e of c.ve) { out.line([e, c.n0], [e, c.n1]); if ((e - c.e0) * k > 8) out.text('COORD', e - 2 / k, c.n0 + 5.4 / k, th, Math.round(e), 90); }
-    for (const n of c.vn) { out.line([c.e0, n], [c.e1, n]); if ((c.n1 - n) * k > 9) out.text('COORD', c.e0 + 8.1 / k, n + 2 / k, th, Math.round(n), 0); }
-    if (list.length > 1) { out.pline('LAMINAS', [[c.e0, c.n0], [c.e1, c.n0], [c.e1, c.n1], [c.e0, c.n1]]); out.text('LAMINAS', c.e0 + 20 / k, c.n1 - 40 / k, 3 * th, 'LAMINA ' + c.lam, 0); }
+    for (const e of c.ve) { L.push(`(entmake '((0 . "LINE")(8 . "GRILLA")(10 ${n4(e)} ${n4(c.n0)} 0.0)(11 ${n4(e)} ${n4(c.n1)} 0.0)))`); if ((e - c.e0) * k > 8) text('COORD', e - 2 / k, c.n0 + 5.4 / k, th, Math.round(e), 90); }
+    for (const n of c.vn) { L.push(`(entmake '((0 . "LINE")(8 . "GRILLA")(10 ${n4(c.e0)} ${n4(n)} 0.0)(11 ${n4(c.e1)} ${n4(n)} 0.0)))`); if ((c.n1 - n) * k > 9) text('COORD', c.e0 + 8.1 / k, n + 2 / k, th, Math.round(n)); }
+    if (list.length > 1) { pline('LAMINAS', [[c.e0, c.n0], [c.e1, c.n0], [c.e1, c.n1], [c.e0, c.n1]]); text('LAMINAS', c.e0 + 20 / k, c.n1 - 40 / k, 3 * th, 'LAMINA ' + c.lam); }
   }
-}
-// AutoCAD script (AutoLISP entmake: immune to OSNAP)
-function makeScript(list) {
-  const n4 = v => v.toFixed(4), L = [];
-  cadDraw(list, {
-    lay: (n, c) => L.push(`(entmake '((0 . "LAYER")(100 . "AcDbSymbolTableRecord")(100 . "AcDbLayerTableRecord")(2 . "${n}")(70 . 0)(62 . ${c})(6 . "Continuous")))`),
-    pline: (layer, pts) => { L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "${layer}")(100 . "AcDbPolyline")(90 . ${pts.length})(70 . 1)`); for (let i = 0; i < pts.length; i += 8) L.push(pts.slice(i, i + 8).map(p => `(10 ${n4(p[0])} ${n4(p[1])})`).join('')); L.push('))'); },
-    line: (a, b) => L.push(`(entmake '((0 . "LINE")(8 . "GRILLA")(10 ${n4(a[0])} ${n4(a[1])} 0.0)(11 ${n4(b[0])} ${n4(b[1])} 0.0)))`),
-    text: (layer, x, y, h, s, rot) => L.push(`(entmake '((0 . "TEXT")(8 . "${layer}")(10 ${n4(x)} ${n4(y)} 0.0)(40 . ${n4(h)})(1 . "${s}")(50 . ${n4(rot * Math.PI / 180)})))`),
+  L.push('(command "_.ZOOM" "_E")');
+
+  block('GEOMATICA_MEMBRETE', CAD.panel); block('GEOMATICA_NORTE', CAD.north);
+  L.push('(setq geoLay "LAMINAS GEOMATICA" geoDoc (vla-get-ActiveDocument (vlax-get-acad-object)))',
+    '(if (member geoLay (layoutlist)) (command "_.-LAYOUT" "_Delete" geoLay))',
+    '(setq geoLcv (getvar "LAYOUTCREATEVIEWPORT"))', '(setvar "LAYOUTCREATEVIEWPORT" 0)', '(command "_.-LAYOUT" "_New" geoLay)', '(setvar "LAYOUTCREATEVIEWPORT" geoLcv)', '(setvar "CTAB" geoLay)', '(setvar "MAXACTVP" 64)',
+    '(if (setq ss (ssget "_X" (list (cons 0 "VIEWPORT") (cons 410 geoLay)))) (foreach e (vl-remove-if (quote listp) (mapcar (quote cadr) (ssnamex ss))) (if (/= 1 (cdr (assoc 69 (entget e)))) (entdel e))))',
+    '(defun geovp (cx cy w h vx vy sc / vp) (setq vp (vla-AddPViewport (vla-get-PaperSpace geoDoc) (vlax-3d-point cx cy 0.0) w h)) (vla-put-Layer vp "MEMBRETE") (vla-put-ViewportOn vp :vlax-true) (vla-put-MSpace geoDoc :vlax-true) (vla-put-ActivePViewport geoDoc vp) (vla-ZoomCenter (vlax-get-acad-object) (vlax-3d-point vx vy 0.0) (/ h sc)) (vla-put-MSpace geoDoc :vlax-false) (vla-put-CustomScale vp sc) (vla-put-DisplayLocked vp :vlax-true) vp)');
+  const cols = Math.ceil(Math.sqrt(list.length)), gap = 50;
+  list.forEach((b, i) => {
+    const c = b.cad, u = 25.4 / 72 * c.sf, ox = (i % cols) * (c.Wmm + gap), oy = -Math.floor(i / cols) * (c.Hmm + gap);
+    const P = (x, y) => [ox + x * u, oy + (c.H - y) * u];          // A1 points (y down) -> paper mm (y up)
+    const frame = (x0, y0, x1, y1, w) => pline('MEMBRETE', [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], w * u);
+    frame(15.3, 29.9, c.W - 15.7, c.H - 28.8, 0.72); frame(43.0, 57.7, c.W - 43.6, c.H - 56.6, 1.1); frame(c.fx, c.fy, c.fx + c.fw, c.fy + c.fh, 1.0);
+    for (const [name, at] of [['GEOMATICA_MEMBRETE', P(c.dx, c.dy)], ['GEOMATICA_NORTE', P(0, 0)]])
+      L.push(`(entmake '((0 . "INSERT")(8 . "MEMBRETE")(2 . "${name}")(10 ${n4(at[0])} ${n4(at[1])} 0.0)(41 . ${n4(u)})(42 . ${n4(u)})(43 . ${n4(u)})))`);
+    for (const [kind, t, x, y, h, wf] of c.texts) { const [px, py] = P(x, y); text('MEMBRETE', px, py, h * u, t, 0, kind === 'b' ? 'GEO_ARIAL_N' : 'GEO_ROMANS', kind === 'b', wf); }
+    const [cx, cy] = P(c.fx + c.fw / 2, c.fy + c.fh / 2);
+    L.push(`(geovp ${n4(cx)} ${n4(cy)} ${n4(c.fw * u)} ${n4(c.fh * u)} ${n4(c.cE)} ${n4(c.cN)} ${(u * c.k).toPrecision(10)})`);
   });
+  if (list.length > 1) L.push('(command "_.VPLAYER" "_Freeze" "LAMINAS" "_All" "")');
   L.push('(command "_.ZOOM" "_E")', '(princ)');
   return L.join('\r\n') + '\r\n';
 }
-// DXF R12. The first version had no extents and no active view, so AutoCAD opened it looking at 0,0,
-// hundreds of km away from the UTM coordinates, and it looked empty: now the header and the *ACTIVE view point at the drawing
-function makeDxf(list) {
-  const H = [], T = [], E = [], layers = [['0', 7]];
-  const put = (a, ...kv) => { for (let i = 0; i < kv.length; i += 2) a.push(kv[i], typeof kv[i + 1] === 'number' ? String(+kv[i + 1].toFixed(4)) : kv[i + 1]); };
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const ext = p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; };
-  cadDraw(list, {
-    lay: (n, c) => layers.push([n, c]),
-    pline: (l, pts) => { put(E, 0, 'POLYLINE', 8, l, 66, 1, 10, 0, 20, 0, 30, 0, 70, 1); for (const p of pts) { ext(p); put(E, 0, 'VERTEX', 8, l, 10, p[0], 20, p[1], 30, 0); } put(E, 0, 'SEQEND', 8, l); },
-    line: (a, b) => { ext(a); ext(b); put(E, 0, 'LINE', 8, 'GRILLA', 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0); },
-    text: (l, x, y, h, s, rot) => put(E, 0, 'TEXT', 8, l, 10, x, 20, y, 30, 0, 40, h, 1, String(s), 50, rot, 7, 'STANDARD'),
-  });
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, vh = Math.max(y1 - y0, (x1 - x0) / 1.6) * 1.05;
-  put(H, 0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSBASE', 10, 0, 20, 0, 30, 0,
-    9, '$EXTMIN', 10, x0, 20, y0, 30, 0, 9, '$EXTMAX', 10, x1, 20, y1, 30, 0, 9, '$LIMMIN', 10, x0, 20, y0, 9, '$LIMMAX', 10, x1, 20, y1, 0, 'ENDSEC');
-  put(T, 0, 'SECTION', 2, 'TABLES',
-    0, 'TABLE', 2, 'VPORT', 70, 1, 0, 'VPORT', 2, '*ACTIVE', 70, 0, 10, 0, 20, 0, 11, 1, 21, 1, 12, cx, 22, cy, 13, 0, 23, 0, 14, 10, 24, 10, 15, 10, 25, 10,
-    16, 0, 26, 0, 36, 1, 17, 0, 27, 0, 37, 0, 40, vh, 41, 1.6, 42, 50, 43, 0, 44, 0, 50, 0, 51, 0, 71, 0, 72, 1000, 73, 1, 74, 3, 75, 0, 76, 0, 77, 0, 78, 0, 0, 'ENDTAB',
-    0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0, 0, 'ENDTAB',
-    0, 'TABLE', 2, 'LAYER', 70, layers.length);
-  for (const [n, c] of layers) put(T, 0, 'LAYER', 2, n, 70, 0, 62, c, 6, 'CONTINUOUS');
-  put(T, 0, 'ENDTAB', 0, 'TABLE', 2, 'STYLE', 70, 1, 0, 'STYLE', 2, 'STANDARD', 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, 'txt', 4, '', 0, 'ENDTAB', 0, 'ENDSEC');
-  return [...H, ...T, '0', 'SECTION', '2', 'ENTITIES', ...E, '0', 'ENDSEC', '0', 'EOF'].join('\r\n') + '\r\n';
-}
-
 let downloads = null;
 // inside claude.ai the page saves through the platform (which only takes .txt/.zip); hosted on its own (GitHub Pages) it saves directly
 const STANDALONE = !(window.claude && claude.use);
@@ -521,25 +533,23 @@ async function run(kind, confirmed) {
   if (!downloads) { m.textContent = 'La descarga no está disponible en esta vista. Abre la página en claude.ai.'; return; }
   if (views.length > 30 && !confirmed) return ask(`Vas a generar ${views.length} láminas. Puede tardar un poco; podrás cancelar en cualquier momento.`, 'Sí, generar', () => run(kind, true));
   busy = true; cancelReq = false; $('fs').disabled = true; $('stale').classList.add('hide');
-  const bar = $('bar'), list = views.slice(), key = dataKey(), what = { pdf: 'PDF', script: 'script', dxf: 'DXF' }[kind];
+  const bar = $('bar'), list = views.slice(), key = dataKey(), what = kind === 'pdf' ? 'PDF' : 'script';
   const progress = (i, n) => { bar.max = n; bar.value = i - 1; m.textContent = `Generando ${what}… lámina ${i} de ${n}`; };
   $('prog').classList.remove('hide'); $('cancel').focus();
   try {
-    const name = ($('code').value + ' ' + $('name').value).replace(/[\\/:*?"<>|]+/g, '').trim() || 'plano';
+    const name = ($('code').value + ' ' + $('name').value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'plano'; // no accents: some browsers drop non-ASCII download names
     let data, filename;
     if (kind === 'pdf') { data = (await makePdf(list, progress)).output('blob'); filename = name + '.pdf'; }
     else {
       const built = [];
       for (const [i, v] of list.entries()) { if (cancelReq) throw CANCEL; progress(i + 1, list.length); await tick(); built.push(build(v)); }
-      if (kind === 'script') { data = makeScript(built); filename = name + (STANDALONE ? ' script AutoCAD.scr' : ' script AutoCAD.txt'); }
-      else if (STANDALONE) { data = makeDxf(built); filename = name + '.dxf'; }
-      else { const zip = new JSZip(); zip.file(name + '.dxf', makeDxf(built)); data = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }); filename = name + ' DXF.zip'; } // the download only accepts .zip, not .dxf
+      { data = makeScript(built); filename = name + (STANDALONE ? ' script AutoCAD.scr' : ' script AutoCAD.txt'); }
     }
     if (cancelReq) throw CANCEL;
     $('prog').classList.add('hide'); m.textContent = 'Guardando…';
     await downloads.save({ filename, data });
     lastGen = { kind, key };
-    m.textContent = { pdf: 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".', script: STANDALONE ? 'Script guardado. En AutoCAD escribe SCRIPT y elige el .scr. Luego guarda como DWG.' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo. Luego guarda como DWG.', dxf: STANDALONE ? 'DXF guardado. Ábrelo en AutoCAD (abre centrado en el plano) y guárdalo como DWG.' : 'DXF guardado. Descomprime el .zip y abre el .dxf en AutoCAD (abre centrado en el plano). Luego guarda como DWG.' }[kind];
+    m.textContent = { pdf: 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".', script: (STANDALONE ? 'Script guardado. En AutoCAD escribe SCRIPT y elige el .scr.' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo.') + ' Las láminas quedan en el layout "LAMINAS GEOMATICA". Luego guarda como DWG.' }[kind];
   } catch (err) {
     m.textContent = err === CANCEL ? 'Generación cancelada.' : err && err.code === 'declined' ? 'Descarga cancelada.' : `No se pudo guardar el ${what} (` + (err && (err.code || err.message) || 'error') + ').';
   } finally {
@@ -549,9 +559,8 @@ async function run(kind, confirmed) {
 $('cancel').addEventListener('click', () => { cancelReq = true; $('dlmsg').textContent = 'Cancelando…'; });
 $('f').addEventListener('submit', e => { e.preventDefault(); run('pdf'); });
 $('dxf').addEventListener('click', () => run('script'));
-$('dxfz').addEventListener('click', () => run('dxf'));
-if (STANDALONE) { $('dxfz').textContent = 'Descargar DXF'; $('dxf').textContent = 'Descargar script para AutoCAD (.scr)'; $('cadHint').textContent = 'Los dos dibujan el polígono, la grilla y las coordenadas en UTM reales, en las capas de tu plantilla. El DXF se abre directo; el script se ejecuta con el comando SCRIPT.'; }
-window.__plano = { build, plan, makePdf, makeScript, makeDxf, views: () => views, sheets: () => views.map(build), set: r => { rings = r; ringsId++; planned = null; render(); } }; // used by tests
+if (STANDALONE) { $('dxf').textContent = 'Descargar script para AutoCAD (.scr)'; $('cadHint').textContent = CAD_HINT + ' Ejecútalo con el comando SCRIPT.'; }
+window.__plano = { build, plan, makePdf, makeScript, views: () => views, sheets: () => views.map(build), set: r => { rings = r; ringsId++; planned = null; render(); } }; // used by tests
 render();
 }
 </script>
