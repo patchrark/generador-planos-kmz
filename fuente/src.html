@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generador de planos desde KMZ</title>
+<meta name="claude:search" content="Herramienta para generar un plano topográfico imprimible a escala a partir de un polígono en archivo KMZ o KML, sobre una plantilla fija con marco, leyenda y cuadro de título. Se sube el archivo, se elige la escala y la hoja, se completan los datos del cuadro y se descarga un PDF vectorial con grilla de coordenadas UTM. Parecido a una lámina de plano de CAD.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#20252a);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#4b545c,#a3adb5);--line:light-dark(#b4bdc5,#39424a);--red:#e8251a;--desk:light-dark(#aeb7bf,#0c0e10)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,4vw,40px)}
+h2{font-size:15px;margin:18px 0 8px;color:var(--mute)}
+header{padding:20px 20px 12px;max-width:1500px;margin:auto}
+header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
+main{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:16px;padding:0 20px 24px;max-width:1500px;margin:auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+form{background:var(--panel);padding:16px;border-radius:8px}
+label{display:block;font-size:13px;color:var(--mute);margin-top:8px}
+input,select{display:block;width:100%;font:16px Inter,sans-serif;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:44px}
+input[type=color]{padding:2px;width:64px}
+input[type=file]{padding:8px}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+:focus-visible{outline:3px solid var(--red);outline-offset:1px}
+button{font:600 16px "Inter Tight",Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;cursor:pointer}
+#dl{background:var(--red);color:#fff;width:100%;margin-top:16px}
+#dxf,#dxfz{background:var(--ink);color:var(--bg);width:100%;margin:8px 0 0}
+#dxf{margin-bottom:6px}
+#dl:disabled,#dxf:disabled,#dxfz:disabled{opacity:.45;cursor:not-allowed}
+.link{background:none;color:var(--red);text-decoration:underline;padding:0 4px;min-height:0}
+.stage{align-self:start;background:var(--desk);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:10px}
+#sheet{width:100%;height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25);display:block}
+.msg{font-size:14px;padding:10px 12px;border-radius:6px;background:var(--panel)}
+.msg.warn{border-left:4px solid var(--red)}
+.msg:empty{display:none}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}
+.stats b{font:600 20px "Inter Tight",sans-serif;display:block}
+.hide{display:none}
+#sheet .poly{stroke-width:2px;vector-effect:non-scaling-stroke} /* preview only: the PDF keeps the original 0.12 pt */
+small{color:var(--mute);font-size:13px}
+fieldset{border:0;margin:0;padding:0}
+.filerow{display:flex;gap:8px;align-items:center}
+.filerow input{flex:1}
+.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+#prog{display:flex;gap:10px;align-items:center;margin-top:10px}
+#prog.hide{display:none}
+#bar{flex:1;height:14px;accent-color:var(--red)}
+.ask{margin-top:10px}.ask p{margin:0 0 8px}
+.ask .yes{background:var(--red);color:#fff;margin-right:8px}
+#reset{margin-top:14px;padding:0}
+#cut{width:100%;height:auto;max-height:46vh;background:#fff;display:block;border-radius:4px}
+#cut rect{fill:rgba(232,37,26,.07);stroke:#e8251a;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
+#cut rect.on{fill:rgba(232,37,26,.28)}
+#cut path{fill:none;pointer-events:none;stroke:#9a7a00;stroke-width:1.5px;vector-effect:non-scaling-stroke}
+#cut text{fill:#000;font-family:Inter,sans-serif;font-weight:600;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+<h1>Plano topográfico desde KMZ</h1>
+<p>Sube el polígono, elige escala y hoja, y descarga el PDF a tamaño real con tu plantilla. Imprime al 100 % para que cada cuadro mida lo indicado.</p>
+</header>
+<main>
+<form id="f" autocomplete="off">
+<fieldset id="fs">
+<label for="file">Archivo KMZ o KML</label>
+<div class="filerow"><input id="file" type="file" accept=".kmz,.kml"><button id="rmFile" type="button" class="ghost hide" aria-label="Quitar el KMZ">✕ Quitar</button></div>
+
+<h2>Escala y hoja</h2>
+<div class="row">
+<div><label for="scale">Escala 1:</label><input id="scale" type="number" min="100" step="100" value="4000"></div>
+<div><label for="cell">Cuadro de grilla (cm)</label><input id="cell" type="number" min="1" step="0.5" value="10"></div>
+</div>
+<div class="row">
+<div><label for="size">Tamaño</label><select id="size"><option>A0</option><option selected>A1</option><option>A2</option><option>A3</option><option value="custom">Personalizado</option></select></div>
+<div><label for="orient">Orientación</label><select id="orient"><option value="h">Horizontal</option><option value="v">Vertical</option></select></div>
+</div>
+<div class="row hide" id="customBox">
+<div><label for="cw">Ancho (mm)</label><input id="cw" type="number" min="300" value="900"></div>
+<div><label for="ch">Alto (mm)</label><input id="ch" type="number" min="300" value="600"></div>
+</div>
+
+<h2>Proyección</h2>
+<div class="row">
+<div><label for="zone">Zona UTM</label><input id="zone" type="number" min="1" max="60" value="18"></div>
+<div><label for="hemi">Hemisferio</label><select id="hemi"><option value="S">Sur</option><option value="N">Norte</option></select></div>
+</div>
+<small>Datum WGS84. La zona se detecta sola al subir el archivo.</small>
+
+<h2>Cuadro de título</h2>
+<label for="title">Título</label><input id="title" value="PLANO TOPOGRÁFICO">
+<label for="name">Nombre del predio</label><input id="name" value="LOTE 216, LOTE 217">
+<div class="row3">
+<div><label for="dist">Distrito</label><input id="dist" value="PUNTA NEGRA"></div>
+<div><label for="prov">Provincia</label><input id="prov" value="LIMA"></div>
+<div><label for="dep">Departamento</label><input id="dep" value="LIMA"></div>
+</div>
+<div class="row3">
+<div><label for="date">Fecha</label><input id="date" value=""></div>
+<div><label for="code">Código</label><input id="code" value="PT01"></div>
+<div><label for="sheetNo">Lámina</label><input id="sheetNo" value="01/01"></div>
+</div>
+<div class="row">
+<div><label for="color">Color del polígono</label><input id="color" type="color" value="#ffff00"></div>
+<div><label for="multi">Si no cabe en la hoja</label><select id="multi"><option value="1">Dividir en láminas que siguen el polígono</option><option value="0">Solo avisar</option></select></div>
+</div>
+
+<button id="dl" type="submit" disabled>Descargar PDF</button>
+<button id="dxfz" type="button" disabled>Descargar DXF (.zip)</button>
+<button id="dxf" type="button" disabled>Descargar script para AutoCAD (.txt)</button>
+<small id="cadHint">Los dos dibujan el polígono, la grilla y las coordenadas en UTM reales, en las capas de tu plantilla. DXF: descomprime el .zip y ábrelo. Script: cámbiale la extensión a .scr y ejecútalo con el comando SCRIPT.</small>
+</fieldset>
+<div id="prog" class="hide"><progress id="bar" value="0" max="1"></progress><button id="cancel" type="button" class="ghost">Cancelar</button></div>
+<div class="msg warn ask hide" id="ask" role="alertdialog" aria-labelledby="askTxt"><p id="askTxt"></p><button id="askOk" type="button" class="yes"></button><button id="askNo" type="button" class="ghost">No, volver</button></div>
+<div class="msg warn hide" id="stale" role="status"></div>
+<p class="msg" id="dlmsg" role="status"></p>
+<button id="reset" type="button" class="link">Reiniciar todo</button>
+</form>
+
+<section class="stage" aria-label="Vista previa">
+<div class="msg" id="msg" role="status">Sube un archivo KMZ para ver el plano.</div>
+<div class="stats" id="stats"></div>
+<div class="hide" id="cutBox"><small id="cutTxt"></small><svg id="cut" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Corte del polígono en láminas"></svg></div>
+<div class="hide" id="lamBox"><label for="lam">Vista previa de la lámina</label><select id="lam"></select></div>
+<svg id="sheet" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 2384 1684"></svg>
+</section>
+</main>
+
+<!-- Plantilla extraída del plano original (marco, leyenda, cuadro de título), en puntos PDF -->
+<script type="application/json" id="tpl">__TPL__</script>
+<!-- Hershey Sans 1-stroke (equivalente a romans.shx).
+ The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards.
+ The format of the Font data in this distribution was originally created by James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821 (mit-eddie!ci-dandelion!hurt).
+ SVG conversion by Windell H. Oskay, www.evilmadscientist.com -->
+<script type="application/json" id="hershey">__HERSHEY__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.4/dist/svg2pdf.umd.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const PT = 72 / 25.4;
+const SIZES = { A0: [1189, 841], A1: [841, 594], A2: [594, 420], A3: [420, 297] };
+const SCALES = [250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 12500, 15000, 20000, 25000, 50000, 100000];
+const FIELDS = ['scale', 'cell', 'size', 'orient', 'cw', 'ch', 'zone', 'hemi', 'title', 'name', 'dist', 'prov', 'dep', 'date', 'code', 'sheetNo', 'color', 'multi'];
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+const TPL = JSON.parse($('tpl').textContent);
+const HER = JSON.parse($('hershey').textContent);
+// txt.shx digits on a 4×6 grid (grid labels of the original)
+const TXT = { '0': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0'], '1': ['1,5 2,6 2,0', '1,0 3,0'], '2': ['0,5 1,6 3,6 4,5 4,4 0,0 4,0'], '3': ['0,5 1,6 3,6 4,5 4,4 3,3 4,2 4,1 3,0 1,0 0,1', '1,3 3,3'], '4': ['3,0 3,6 0,2 4,2'], '5': ['4,6 0,6 0,3 3,3 4,2 4,1 3,0 1,0 0,1'], '6': ['3,6 1,6 0,5 0,1 1,0 3,0 4,1 4,2 3,3 0,3'], '7': ['0,6 4,6 1,0'], '8': ['1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3 1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3'], '9': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,4 1,3 4,3'] };
+let rings = [];
+
+try { const s = JSON.parse(localStorage.getItem('planoKmz2') || '{}'); for (const k of FIELDS) if (s[k] != null) $(k).value = s[k]; } catch (e) {}
+if (!$('date').value) { const d = new Date(); $('date').value = MESES[d.getMonth()] + ' ' + d.getFullYear(); }
+const save = () => { try { localStorage.setItem('planoKmz2', JSON.stringify(Object.fromEntries(FIELDS.map(k => [k, $(k).value])))); } catch (e) {} };
+
+// ---------- KMZ / KML ----------
+function parseKml(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const nodes = [...doc.getElementsByTagName('Polygon')].map(p => p.getElementsByTagName('outerBoundaryIs')[0] || p);
+  let list = nodes.map(n => n.getElementsByTagName('coordinates')[0]).filter(Boolean);
+  if (!list.length) list = [...doc.getElementsByTagName('LineString')].map(n => n.getElementsByTagName('coordinates')[0]).filter(Boolean);
+  return list.map(c => c.textContent.trim().split(/\s+/).map(t => t.split(',').map(Number)).filter(p => isFinite(p[0]) && isFinite(p[1])).map(p => [p[0], p[1]])).filter(r => r.length > 1);
+}
+async function readFile(file) {
+  if (/\.kml$/i.test(file.name)) return parseKml(await file.text());
+  const zip = await JSZip.loadAsync(file);
+  const kml = Object.values(zip.files).find(f => /\.kml$/i.test(f.name) && !f.dir);
+  if (!kml) throw new Error('El KMZ no contiene ningún archivo KML.');
+  return parseKml(await kml.async('string'));
+}
+
+// ---------- helpers ----------
+const utm = (zone, south) => proj4('+proj=longlat +datum=WGS84 +no_defs', `+proj=utm +zone=${zone}${south ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`);
+const area = r => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+const perim = r => r.reduce((s, p, i) => s + Math.hypot(p[0] - r[(i + 1) % r.length][0], p[1] - r[(i + 1) % r.length][1]), 0);
+const fmt = n => n.toLocaleString('es-PE', { maximumFractionDigits: 2 });
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const f2 = n => Math.round(n * 100) / 100;
+const pl = (pts, attrs) => `<path d="M${pts.map(p => f2(p[0]) + ' ' + f2(p[1])).join('L')}" fill="none" ${attrs}/>`;
+
+// romans-like text: Hershey strokes, cap height h, starting at x, baseline y
+function romans(str, x, y, h, w = 0.36) {
+  const s = h / 662; let pen = x - 189 * s, d = '';
+  for (const ch of String(str)) {
+    const g = HER[ch] || HER['?'];
+    if (g[1]) for (const st of g[1].split('|')) {
+      const n = st.split(',').map(Number); let seg = '';
+      for (let i = 0; i < n.length; i += 2) seg += (i ? 'L' : 'M') + f2(pen + n[i] * s) + ' ' + f2(y - n[i + 1] * s);
+      d += seg;
+    }
+    pen += g[0] * s;
+  }
+  return `<path d="${d}" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+// txt.shx-like digits for grid labels; rot=true reads bottom-to-top
+function txtNum(str, x, y, h, rot) {
+  const u = h / 6; let d = '';
+  [...String(str)].forEach((c, i) => (TXT[c] || []).forEach(st => {
+    d += 'M' + st.split(' ').map(p => { const [a, b] = p.split(',').map(Number); const gx = i * 6 * u + a * u, gy = b * u; return rot ? f2(x - gy) + ' ' + f2(y - gx) : f2(x + gx) + ' ' + f2(y - gy); }).join('L');
+  }));
+  return `<path d="${d}" fill="none" stroke="#000" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+const boldText = (s, x, y, cap, wf = 1) => `<text x="${f2(x)}" y="${f2(y)}" font-family="helvetica" font-weight="bold" font-size="${f2(cap / 0.718)}" text-anchor="middle"${wf !== 1 ? ` transform="translate(${f2(x)} 0) scale(${wf} 1) translate(${f2(-x)} 0)"` : ''}>${esc(s)}</text>`;
+
+// ---------- sheet ----------
+function sheetSize() {
+  let [w, h] = $('size').value === 'custom' ? [Math.max(300, +$('cw').value || 841), Math.max(300, +$('ch').value || 594)] : SIZES[$('size').value];
+  if (($('orient').value === 'v') === (w > h)) [w, h] = [h, w];
+  return [w, h];
+}
+// projected rings and their extent, cached: reprojecting a big KMZ on every keystroke is what made the page slow
+let projCache = null;
+function proj(zone, south) {
+  if (projCache && projCache.rings === rings && projCache.zone === zone && projCache.south === south) return projCache;
+  const tr = utm(zone, south), U = rings.map(r => r.map(p => tr.forward(p)));
+  let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity; // loop: spread overflows on big KMZ
+  for (const r of U) for (const [e, n] of r) { if (e < minE) minE = e; if (e > maxE) maxE = e; if (n < minN) minN = n; if (n > maxN) maxN = n; }
+  return projCache = { rings, zone, south, U, minE, maxE, minN, maxN };
+}
+function build(view) {
+  // the template is laid out at A1 size and the whole sheet is scaled by sf (A0 ×1.41, A2 ×0.71…); W, H are in those A1 units
+  const [Wmm, Hmm] = sheetSize(), sf = Math.min(Math.max(Wmm, Hmm) / 841, Math.min(Wmm, Hmm) / 594), W = Wmm * PT / sf, H = Hmm * PT / sf;
+  const dx = W - 2384, dy = H - 1684;               // panel is anchored to the bottom-right corner
+  const fx = 71.5, fy = 86.2, fw = W - 542.8 - fx, fh = H - 85 - fy;
+  const scale = +$('scale').value || 4000, k = 1000 / scale * PT / sf; // sheet units per metre
+  const zone = +$('zone').value || 18, south = $('hemi').value === 'S';
+  const { U, minE, maxE, minN, maxN } = proj(zone, south);
+  const cE = view ? view.cE : (minE + maxE) / 2, cN = view ? view.cN : (minN + maxN) / 2;
+  const X = e => fx + fw / 2 + (e - cE) * k, Y = n => fy + fh / 2 - (n - cN) * k;
+  const step = (+$('cell').value || 10) * 10 / (1000 / scale);  // metres per grid cell
+
+  let map = ''; const ve = [], vn = [];
+  for (let e = Math.ceil((cE - fw / 2 / k) / step) * step; X(e) <= fx + fw; e += step) {
+    ve.push(e); const x = X(e); map += pl([[x, fy], [x, fy + fh]], `stroke="#808080" stroke-width="${(0.12 / sf).toFixed(4)}"`);
+    if (x - 8 > fx) map += txtNum(Math.round(e), x - 2, fy + fh - 5.4, 6.24, true);
+  }
+  for (let n = Math.ceil((cN - fh / 2 / k) / step) * step; Y(n) >= fy; n += step) {
+    vn.push(n); const y = Y(n); map += pl([[fx, y], [fx + fw, y]], `stroke="#808080" stroke-width="${(0.12 / sf).toFixed(4)}"`);
+    if (y - 9 > fy) map += txtNum(Math.round(n), fx + 8.1, y - 2, 6.24, false);
+  }
+  for (const r of U) map += pl([...r, r[0]].map(p => [X(p[0]), Y(p[1])]), `class="poly" stroke="${esc($('color').value)}" stroke-width="${(0.12 / sf).toFixed(4)}" stroke-linejoin="round"`);
+
+  // title block values (positions taken from the original DWG)
+  let tb = '';
+  const dist = $('dist').value.trim().toUpperCase(), cut = dist.length > 9 && dist.lastIndexOf(' ', 9) > 0 ? dist.lastIndexOf(' ', 9) : -1;
+  if (cut > 0) { tb += romans(dist.slice(0, cut), 1972.5, 1428.7, 7.27) + romans(dist.slice(cut + 1), 1972.7, 1440.5, 7.27); }
+  else tb += romans(dist, 1972.5, 1434.6, 7.27);
+  tb += romans($('prov').value.toUpperCase(), 1972.4, 1458.6, 7.27);
+  tb += romans($('dep').value.toUpperCase(), 1972.6, 1486.8, 7.27);
+  tb += romans(zone + (south ? ' SUR' : ' NORTE'), 2120.3, 1490.2, 7.27);
+  tb += romans('ESCALA 1:' + scale, 2208.6, 1433.6, 7.27);
+  tb += romans($('date').value.toUpperCase(), 2207.4, 1482.6, 7.27);
+  const lam = view && view.lam || $('sheetNo').value;
+  tb += romans(lam, 2271.9, 1591.3, 6.94);
+  tb += boldText($('title').value.toUpperCase(), 2101.5, 1352.2 + 5.66, 11.32);
+  tb += boldText($('name').value.toUpperCase(), 2098.8, 1377.6 + 5.66, 11.32);
+  tb += boldText($('code').value.toUpperCase(), 2248.3, 1554.8 + 7.48, 14.96, 0.75);
+
+  const frame = (x0, y0, x1, y1, w) => `<rect x="${f2(x0)}" y="${f2(y0)}" width="${f2(x1 - x0)}" height="${f2(y1 - y0)}" fill="none" stroke="#000" stroke-width="${w}"/>`;
+  const svg = `<defs>${TPL.defs}<clipPath id="mapclip"><rect x="${fx}" y="${fy}" width="${f2(fw)}" height="${f2(fh)}"/></clipPath></defs>`
+    + `<rect width="${f2(W)}" height="${f2(H)}" fill="#fff"/>`
+    + `<g clip-path="url(#mapclip)">${map}</g>`
+    + frame(15.3, 29.9, W - 15.7, H - 28.8, 0.72) + frame(43.0, 57.7, W - 43.6, H - 56.6, 1.1) + frame(fx, fy, fx + fw, fy + fh, 1.0)
+    + TPL.north + `<g transform="translate(${f2(dx)} ${f2(dy)})">${TPL.panel}${tb}</g>`;
+
+  const pad = 8 * PT, fitScale = Math.max((maxE - minE) * 1000 * PT / sf / (fw - 2 * pad), (maxN - minN) * 1000 * PT / sf / (fh - 2 * pad));
+  const best = SCALES.find(x => x >= fitScale) || Math.ceil(fitScale / 1000) * 1000;
+  const aTot = U.reduce((t, r) => t + area(r), 0), pTot = U.reduce((t, r) => t + perim(r), 0);
+  return { svg, W, H, Wmm, Hmm, scale, best, fits: fitScale <= scale, step, aTot, pTot, bw: (maxE - minE) * 1000 / scale, bh: (maxN - minN) * 1000 / scale, small: fw < 300 || H < 780, tw: fw / k, th: fh / k, minE, maxE, minN, maxN,
+    cad: { U, ve, vn, k, lam, e0: cE - fw / 2 / k, e1: cE + fw / 2 / k, n0: cN - fh / 2 / k, n1: cN + fh / 2 / k } };
+}
+
+// does segment a-b touch the rectangle? (Liang–Barsky)
+function segHits(a, b, x0, y0, x1, y1) {
+  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; } else { const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; } }
+  }
+  return true;
+}
+function inPoly(x, y, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; }
+// one sheet, or as few non-overlapping sheets as possible placed along the polygon:
+// the polygon is rasterised into cells (1/16 of a sheet) so coverage is exact
+function plan() {
+  const b = build(), one = { b, views: [{ cE: (b.minE + b.maxE) / 2, cN: (b.minN + b.maxN) / 2, lam: null }] };
+  if (b.fits || $('multi').value !== '1' || b.small) return one;
+  const { U } = b.cad, NX = 16, cw = b.tw / NX, ch = b.th / NX, E0 = b.minE, N1 = b.maxN;
+  const cols = Math.ceil((b.maxE - E0) / cw) + 1, rows = Math.ceil((N1 - b.minN) / ch) + 1;
+  if (rows * cols > 2e6) return { b, views: [], tooMany: Math.ceil(cols / NX) * Math.ceil(rows / NX) }; // a typo like 1:10 would need thousands of sheets
+  const m = new Uint8Array(rows * cols);
+  const clampC = c => Math.max(0, Math.min(cols - 1, c)), clampR = r => Math.max(0, Math.min(rows - 1, r));
+  for (const r of U) for (let i = 0; i < r.length; i++) {          // cells crossed by an edge
+    const a = r[i], q = r[(i + 1) % r.length];
+    for (let rr = clampR(Math.floor((N1 - Math.max(a[1], q[1])) / ch)); rr <= clampR(Math.floor((N1 - Math.min(a[1], q[1])) / ch)); rr++)
+      for (let cc = clampC(Math.floor((Math.min(a[0], q[0]) - E0) / cw)); cc <= clampC(Math.floor((Math.max(a[0], q[0]) - E0) / cw)); cc++)
+        if (!m[rr * cols + cc] && segHits(a, q, E0 + cc * cw + 1e-6, N1 - (rr + 1) * ch + 1e-6, E0 + (cc + 1) * cw - 1e-6, N1 - rr * ch - 1e-6)) m[rr * cols + cc] = 1;
+  }
+  for (let rr = 0; rr < rows; rr++) {                                 // cells inside (scanline at cell centres)
+    const y = N1 - (rr + 0.5) * ch, xs = [];
+    for (const r of U) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y)) xs.push(r[i][0] + (y - r[i][1]) * (r[j][0] - r[i][0]) / (r[j][1] - r[i][1]));
+    xs.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < xs.length; i += 2) for (let cc = clampC(Math.ceil((xs[i] - E0) / cw - 0.5)); cc <= clampC(Math.floor((xs[i + 1] - E0) / cw - 0.5)); cc++) m[rr * cols + cc] = 1;
+  }
+  // sheets never overlap: they sit in bands one sheet tall (or wide) that share their edges, and inside a band they sit side by side,
+  // each one starting where the previous ends; every band phase and both directions are tried and the fewest sheets win
+  function bands(vertical, phase) {
+    const out = [], L = vertical ? cols : rows, W = vertical ? rows : cols, at = (b, a) => vertical ? m[a * cols + b] : m[b * cols + a];
+    for (let b0 = -phase; b0 < L; b0 += NX) {
+      const occ = []; for (let a = 0; a < W; a++) { let hit = 0; for (let bb = Math.max(0, b0); bb < Math.min(L, b0 + NX) && !hit; bb++) hit = at(bb, a); occ.push(hit); }
+      const runs = []; let a = occ.indexOf(1);
+      while (a >= 0) {                                   // pack sheets from the first occupied cell; touching sheets form a run
+        const end = a + NX, last = runs[runs.length - 1];
+        if (last && last.to === a) { last.to = end; last.n++; } else runs.push({ from: a, to: end, n: 1 });
+        a = occ.indexOf(1, end);
+      }
+      for (const [i, r] of runs.entries()) {              // centre each run on what it covers, without touching its neighbours
+        let hi = r.to - 1; while (!occ[hi]) hi--;
+        const slack = r.to - 1 - hi, prevEnd = i ? runs[i - 1].to : -Infinity, shift = Math.min(Math.floor(slack / 2), r.from - prevEnd);
+        for (let j = 0; j < r.n; j++) out.push({ band: b0, pos: r.from - shift + j * NX });
+      }
+    }
+    return out.map(t => vertical
+      ? { cE: E0 + (t.band + NX / 2) * cw, cN: N1 - (t.pos + NX / 2) * ch }
+      : { cE: E0 + (t.pos + NX / 2) * cw, cN: N1 - (t.band + NX / 2) * ch });
+  }
+  let tiles = null;
+  for (const v of [false, true]) for (let ph = 0; ph < NX; ph++) { const t = bands(v, ph); if (!tiles || t.length < tiles.length) tiles = t; }
+  // number them along the polygon: start at the northernmost sheet, then always the nearest remaining one
+  const order = tiles.splice(tiles.reduce((j, t, i) => t.cN > tiles[j].cN ? i : j, 0), 1);
+  while (tiles.length) { const p = order[order.length - 1]; let j = 0; tiles.forEach((t, i) => { if (Math.hypot(t.cE - p.cE, t.cN - p.cN) < Math.hypot(tiles[j].cE - p.cE, tiles[j].cN - p.cN)) j = i; }); order.push(tiles.splice(j, 1)[0]); }
+  const pad = n => String(n).padStart(2, '0');
+  return { b, views: order.map((v, i) => ({ ...v, lam: pad(i + 1) + '/' + pad(order.length) })) };
+}
+
+// ---------- UI ----------
+// views are cheap ({cE, cN, lam}); a sheet's full drawing is built only for the preview and while generating
+let planned = null, planKey = '', views = [], last = null, ringsId = 0, busy = false, cancelReq = false, lastGen = null, timer = 0;
+const GEO = ['scale', 'cell', 'size', 'orient', 'cw', 'ch', 'zone', 'hemi', 'multi'];
+const dataKey = () => ringsId + '|' + FIELDS.map(k => $(k).value).join('|');
+const linkBtn = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = txt; b.onclick = fn; return b; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+const CANCEL = new Error('cancel');
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function ask(text, ok, fn) {
+  $('askTxt').textContent = text; $('askOk').textContent = ok;
+  $('askOk').onclick = () => { $('ask').classList.add('hide'); fn(); };
+  $('ask').classList.remove('hide'); $('askOk').focus();
+}
+$('askNo').onclick = () => $('ask').classList.add('hide');
+
+function drawCut(sel) {
+  const { b } = planned, tw = b.tw, th = b.th, cut = $('cut');
+  let x0 = b.minE, x1 = b.maxE, y0 = b.minN, y1 = b.maxN;
+  for (const v of views) { x0 = Math.min(x0, v.cE - tw / 2); x1 = Math.max(x1, v.cE + tw / 2); y0 = Math.min(y0, v.cN - th / 2); y1 = Math.max(y1, v.cN + th / 2); }
+  const pad = 0.02 * Math.max(x1 - x0, y1 - y0); x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  cut.setAttribute('viewBox', `0 0 ${f2(x1 - x0)} ${f2(y1 - y0)}`);
+  const X = e => f2(e - x0), Y = n => f2(y1 - n);
+  let h = '';
+  views.forEach((v, i) => { h += `<rect data-i="${i}" class="${i === sel ? 'on' : ''}" x="${X(v.cE - tw / 2)}" y="${Y(v.cN + th / 2)}" width="${f2(tw)}" height="${f2(th)}"><title>Lámina ${i + 1}</title></rect>`; });
+  for (const r of b.cad.U) { const st = Math.ceil(r.length / 3000); let d = ''; for (let i = 0; i < r.length; i += st) d += (d ? 'L' : 'M') + X(r[i][0]) + ' ' + Y(r[i][1]); h += `<path d="${d}Z"/>`; }
+  if (views.length > 1) views.forEach((v, i) => { h += `<text x="${X(v.cE)}" y="${Y(v.cN)}" font-size="${f2(Math.min(tw, th) * 0.3)}">${i + 1}</text>`; });
+  cut.innerHTML = h;
+}
+$('cut').addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) { $('lam').value = r.dataset.i; render(); } });
+
+function render() {
+  clearTimeout(timer);
+  $('customBox').classList.toggle('hide', $('size').value !== 'custom');
+  save();
+  const stale = lastGen && lastGen.key !== dataKey();
+  $('stale').classList.toggle('hide', !stale);
+  if (stale) { const s = $('stale'); s.replaceChildren(`Cambiaste datos después de descargar el ${{ pdf: 'PDF', script: 'script', dxf: 'DXF' }[lastGen.kind]}: ese archivo ya no coincide. `, linkBtn('Regenerar', () => run(lastGen.kind))); $('dlmsg').textContent = ''; }
+  if (!rings.length) return;
+  try {
+    const key = ringsId + '|' + GEO.map(k => $(k).value).join('|');
+    if (!planned || planKey !== key) { planned = plan(); planKey = key; views = planned.views; }
+    const b = planned.b, msg = $('msg'); msg.replaceChildren(); msg.className = 'msg';
+    const st = $('stats'); st.replaceChildren();
+    const stat = (k, v) => { const d = document.createElement('div'); const x = document.createElement('b'); x.textContent = v; d.append(x, k); st.append(d); };
+    if (planned.tooMany) {
+      $('cutBox').classList.add('hide'); $('lamBox').classList.add('hide'); $('sheet').innerHTML = ''; last = null;
+      msg.className = 'msg warn'; msg.append(`A 1:${b.scale} saldrían unas ${fmt(planned.tooMany)} láminas o más. Revisa la escala (con una sola hoja entra a 1:${b.best}). `, linkBtn('Usar 1:' + b.best, () => { $('scale').value = b.best; render(); }));
+      stat('Escala', '1:' + b.scale);
+      $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = true; return;
+    }
+    const sel = $('lam'), keep = Math.min(+sel.value || 0, views.length - 1);
+    if (sel.options.length !== views.length) sel.replaceChildren(...views.map((v, i) => { const o = document.createElement('option'); o.value = i; o.textContent = 'Lámina ' + (i + 1) + ' de ' + views.length; return o; }));
+    sel.value = keep; $('lamBox').classList.toggle('hide', views.length < 2);
+    $('cutBox').classList.remove('hide'); $('cutTxt').textContent = views.length > 1 ? 'Corte en láminas (sin superponerse). Toca una para verla abajo.' : 'Ubicación del polígono en la hoja.';
+    drawCut(keep);
+    last = build(views[keep]);
+    const sv = $('sheet'); sv.setAttribute('viewBox', `0 0 ${f2(last.W)} ${f2(last.H)}`); sv.innerHTML = last.svg;
+    [['Láminas', views.length], ['Escala', '1:' + b.scale], ['Hoja', Math.round(b.Wmm) + ' × ' + Math.round(b.Hmm) + ' mm'], ['Cuadro', fmt(b.step) + ' m'], ['Polígono en papel', b.bw.toFixed(1) + ' × ' + b.bh.toFixed(1) + ' mm'], ['Área', fmt(b.aTot) + ' m² (' + fmt(b.aTot / 1e4) + ' ha)'], ['Perímetro', fmt(b.pTot) + ' m']].forEach(([k, v]) => stat(k, v));
+    const use = linkBtn('Usar 1:' + b.best, () => { $('scale').value = b.best; render(); });
+    if (b.small) { msg.className = 'msg warn'; msg.append('La hoja es demasiado pequeña para la plantilla (leyenda y cuadro de título). Usa A3 o más grande.'); }
+    else if (views.length > 1) msg.append(`El polígono no cabe en una hoja a 1:${b.scale}, así que lo dividí en ${views.length} láminas. Con una sola hoja entraría a 1:${b.best}. `, use);
+    else if (!b.fits) { msg.className = 'msg warn'; msg.append(`El polígono no cabe en la hoja a 1:${b.scale}. La escala más grande que entra es 1:${b.best}. `, use); }
+    else if (b.best < b.scale) msg.append(`Cabe bien. La escala más grande que entra es 1:${b.best}. `, use);
+    else msg.textContent = 'El polígono cabe en la hoja.';
+    $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = busy;
+  } catch (e) { $('msg').className = 'msg warn'; $('msg').textContent = 'No se pudo dibujar: ' + e.message; }
+}
+
+function clearKmz() {
+  rings = []; ringsId++; planned = null; views = []; last = null; lastGen = null;
+  $('file').value = ''; $('rmFile').classList.add('hide');
+  $('sheet').innerHTML = ''; $('cut').innerHTML = ''; $('cutBox').classList.add('hide'); $('lamBox').classList.add('hide'); $('lam').replaceChildren();
+  $('stats').replaceChildren(); $('dlmsg').textContent = ''; $('ask').classList.add('hide');
+  $('msg').className = 'msg'; $('msg').textContent = 'Sube un archivo KMZ para ver el plano.';
+  $('dl').disabled = $('dxf').disabled = $('dxfz').disabled = true;
+  render();
+}
+$('rmFile').addEventListener('click', clearKmz);
+// the company's data lives in the template; only this project's data is cleared
+$('reset').addEventListener('click', () => ask('Se quitará el KMZ y se borrarán los datos del proyecto (predio, distrito, provincia, departamento, fecha, código, lámina). Escala y hoja vuelven a 1:4000 en A1. El logo y los datos de la empresa no cambian.', 'Sí, reiniciar', () => {
+  for (const k of FIELDS) { const el = $(k); el.value = el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value : el.defaultValue; }
+  for (const k of ['name', 'dist', 'prov', 'dep']) $(k).value = '';
+  const d = new Date(); $('date').value = MESES[d.getMonth()] + ' ' + d.getFullYear();
+  clearKmz();
+}));
+
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('msg').className = 'msg'; $('msg').textContent = 'Leyendo el archivo…';
+  try {
+    const r = await readFile(f);
+    if (!r.length) throw new Error('No se encontró ningún polígono en el archivo.');
+    rings = r; ringsId++; planned = null; lastGen = null; $('lam').value = 0;
+    const [lon, lat] = rings[0][0];
+    $('zone').value = Math.floor((lon + 180) / 6) + 1; $('hemi').value = lat < 0 ? 'S' : 'N';
+    $('rmFile').classList.remove('hide');
+    await tick(); render();
+  } catch (err) { clearKmz(); $('msg').className = 'msg warn'; $('msg').textContent = err.message; }
+});
+// typing waits 300 ms before redrawing, so 4000 → 1000 doesn't redraw at 1:1, 1:10, 1:100
+$('f').addEventListener('input', e => { if (e.target.type === 'file') return; clearTimeout(timer); timer = setTimeout(render, 300); });
+$('f').addEventListener('change', e => { if (e.target.tagName === 'SELECT') render(); });
+$('lam').addEventListener('change', render);
+
+async function makePdf(list, progress = () => {}) {
+  let doc = null, o;
+  for (const [i, v] of list.entries()) {
+    if (cancelReq) throw CANCEL;
+    progress(i + 1, list.length); await tick();
+    const b = build(v);
+    if (!doc) { o = b.Wmm > b.Hmm ? 'l' : 'p'; doc = new jspdf.jsPDF({ orientation: o, unit: 'mm', format: [b.Wmm, b.Hmm] }); }
+    else doc.addPage([b.Wmm, b.Hmm], o);
+    const el = document.createElementNS(SVGNS, 'svg');
+    el.setAttribute('viewBox', `0 0 ${f2(b.W)} ${f2(b.H)}`); el.innerHTML = b.svg;
+    await doc.svg(el, { x: 0, y: 0, width: b.Wmm, height: b.Hmm });
+  }
+  return doc;
+}
+// what goes to AutoCAD (script and DXF alike): model space in UTM metres, layers named as in the template
+function cadDraw(list, out) {
+  const { U, k } = list[0].cad, th = 6.24 / k;
+  out.lay('0POLIGONO WGS84', 2); out.lay('GRILLA', 8); out.lay('COORD', 7); if (list.length > 1) out.lay('LAMINAS', 6);
+  for (const r of U) out.pline('0POLIGONO WGS84', r);
+  for (const b of list) {
+    const c = b.cad;
+    for (const e of c.ve) { out.line([e, c.n0], [e, c.n1]); if ((e - c.e0) * k > 8) out.text('COORD', e - 2 / k, c.n0 + 5.4 / k, th, Math.round(e), 90); }
+    for (const n of c.vn) { out.line([c.e0, n], [c.e1, n]); if ((c.n1 - n) * k > 9) out.text('COORD', c.e0 + 8.1 / k, n + 2 / k, th, Math.round(n), 0); }
+    if (list.length > 1) { out.pline('LAMINAS', [[c.e0, c.n0], [c.e1, c.n0], [c.e1, c.n1], [c.e0, c.n1]]); out.text('LAMINAS', c.e0 + 20 / k, c.n1 - 40 / k, 3 * th, 'LAMINA ' + c.lam, 0); }
+  }
+}
+// AutoCAD script (AutoLISP entmake: immune to OSNAP)
+function makeScript(list) {
+  const n4 = v => v.toFixed(4), L = [];
+  cadDraw(list, {
+    lay: (n, c) => L.push(`(entmake '((0 . "LAYER")(100 . "AcDbSymbolTableRecord")(100 . "AcDbLayerTableRecord")(2 . "${n}")(70 . 0)(62 . ${c})(6 . "Continuous")))`),
+    pline: (layer, pts) => { L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "${layer}")(100 . "AcDbPolyline")(90 . ${pts.length})(70 . 1)`); for (let i = 0; i < pts.length; i += 8) L.push(pts.slice(i, i + 8).map(p => `(10 ${n4(p[0])} ${n4(p[1])})`).join('')); L.push('))'); },
+    line: (a, b) => L.push(`(entmake '((0 . "LINE")(8 . "GRILLA")(10 ${n4(a[0])} ${n4(a[1])} 0.0)(11 ${n4(b[0])} ${n4(b[1])} 0.0)))`),
+    text: (layer, x, y, h, s, rot) => L.push(`(entmake '((0 . "TEXT")(8 . "${layer}")(10 ${n4(x)} ${n4(y)} 0.0)(40 . ${n4(h)})(1 . "${s}")(50 . ${n4(rot * Math.PI / 180)})))`),
+  });
+  L.push('(command "_.ZOOM" "_E")', '(princ)');
+  return L.join('\r\n') + '\r\n';
+}
+// DXF R12. The first version had no extents and no active view, so AutoCAD opened it looking at 0,0,
+// hundreds of km away from the UTM coordinates, and it looked empty: now the header and the *ACTIVE view point at the drawing
+function makeDxf(list) {
+  const H = [], T = [], E = [], layers = [['0', 7]];
+  const put = (a, ...kv) => { for (let i = 0; i < kv.length; i += 2) a.push(kv[i], typeof kv[i + 1] === 'number' ? String(+kv[i + 1].toFixed(4)) : kv[i + 1]); };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const ext = p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; };
+  cadDraw(list, {
+    lay: (n, c) => layers.push([n, c]),
+    pline: (l, pts) => { put(E, 0, 'POLYLINE', 8, l, 66, 1, 10, 0, 20, 0, 30, 0, 70, 1); for (const p of pts) { ext(p); put(E, 0, 'VERTEX', 8, l, 10, p[0], 20, p[1], 30, 0); } put(E, 0, 'SEQEND', 8, l); },
+    line: (a, b) => { ext(a); ext(b); put(E, 0, 'LINE', 8, 'GRILLA', 10, a[0], 20, a[1], 30, 0, 11, b[0], 21, b[1], 31, 0); },
+    text: (l, x, y, h, s, rot) => put(E, 0, 'TEXT', 8, l, 10, x, 20, y, 30, 0, 40, h, 1, String(s), 50, rot, 7, 'STANDARD'),
+  });
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, vh = Math.max(y1 - y0, (x1 - x0) / 1.6) * 1.05;
+  put(H, 0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSBASE', 10, 0, 20, 0, 30, 0,
+    9, '$EXTMIN', 10, x0, 20, y0, 30, 0, 9, '$EXTMAX', 10, x1, 20, y1, 30, 0, 9, '$LIMMIN', 10, x0, 20, y0, 9, '$LIMMAX', 10, x1, 20, y1, 0, 'ENDSEC');
+  put(T, 0, 'SECTION', 2, 'TABLES',
+    0, 'TABLE', 2, 'VPORT', 70, 1, 0, 'VPORT', 2, '*ACTIVE', 70, 0, 10, 0, 20, 0, 11, 1, 21, 1, 12, cx, 22, cy, 13, 0, 23, 0, 14, 10, 24, 10, 15, 10, 25, 10,
+    16, 0, 26, 0, 36, 1, 17, 0, 27, 0, 37, 0, 40, vh, 41, 1.6, 42, 50, 43, 0, 44, 0, 50, 0, 51, 0, 71, 0, 72, 1000, 73, 1, 74, 3, 75, 0, 76, 0, 77, 0, 78, 0, 0, 'ENDTAB',
+    0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0, 0, 'ENDTAB',
+    0, 'TABLE', 2, 'LAYER', 70, layers.length);
+  for (const [n, c] of layers) put(T, 0, 'LAYER', 2, n, 70, 0, 62, c, 6, 'CONTINUOUS');
+  put(T, 0, 'ENDTAB', 0, 'TABLE', 2, 'STYLE', 70, 1, 0, 'STYLE', 2, 'STANDARD', 70, 0, 40, 0, 41, 1, 50, 0, 71, 0, 42, 2.5, 3, 'txt', 4, '', 0, 'ENDTAB', 0, 'ENDSEC');
+  return [...H, ...T, '0', 'SECTION', '2', 'ENTITIES', ...E, '0', 'ENDSEC', '0', 'EOF'].join('\r\n') + '\r\n';
+}
+
+let downloads = null;
+// inside claude.ai the page saves through the platform (which only takes .txt/.zip); hosted on its own (GitHub Pages) it saves directly
+const STANDALONE = !(window.claude && claude.use);
+if (!STANDALONE) claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+else downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } };
+// generates one sheet at a time and yields between sheets, so the page stays usable and Cancelar works
+async function run(kind, confirmed) {
+  if (busy || !views.length) return;
+  const m = $('dlmsg'); $('ask').classList.add('hide');
+  if (!downloads) { m.textContent = 'La descarga no está disponible en esta vista. Abre la página en claude.ai.'; return; }
+  if (views.length > 30 && !confirmed) return ask(`Vas a generar ${views.length} láminas. Puede tardar un poco; podrás cancelar en cualquier momento.`, 'Sí, generar', () => run(kind, true));
+  busy = true; cancelReq = false; $('fs').disabled = true; $('stale').classList.add('hide');
+  const bar = $('bar'), list = views.slice(), key = dataKey(), what = { pdf: 'PDF', script: 'script', dxf: 'DXF' }[kind];
+  const progress = (i, n) => { bar.max = n; bar.value = i - 1; m.textContent = `Generando ${what}… lámina ${i} de ${n}`; };
+  $('prog').classList.remove('hide'); $('cancel').focus();
+  try {
+    const name = ($('code').value + ' ' + $('name').value).replace(/[\\/:*?"<>|]+/g, '').trim() || 'plano';
+    let data, filename;
+    if (kind === 'pdf') { data = (await makePdf(list, progress)).output('blob'); filename = name + '.pdf'; }
+    else {
+      const built = [];
+      for (const [i, v] of list.entries()) { if (cancelReq) throw CANCEL; progress(i + 1, list.length); await tick(); built.push(build(v)); }
+      if (kind === 'script') { data = makeScript(built); filename = name + (STANDALONE ? ' script AutoCAD.scr' : ' script AutoCAD.txt'); }
+      else if (STANDALONE) { data = makeDxf(built); filename = name + '.dxf'; }
+      else { const zip = new JSZip(); zip.file(name + '.dxf', makeDxf(built)); data = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }); filename = name + ' DXF.zip'; } // the download only accepts .zip, not .dxf
+    }
+    if (cancelReq) throw CANCEL;
+    $('prog').classList.add('hide'); m.textContent = 'Guardando…';
+    await downloads.save({ filename, data });
+    lastGen = { kind, key };
+    m.textContent = { pdf: 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".', script: STANDALONE ? 'Script guardado. En AutoCAD escribe SCRIPT y elige el .scr. Luego guarda como DWG.' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo. Luego guarda como DWG.', dxf: STANDALONE ? 'DXF guardado. Ábrelo en AutoCAD (abre centrado en el plano) y guárdalo como DWG.' : 'DXF guardado. Descomprime el .zip y abre el .dxf en AutoCAD (abre centrado en el plano). Luego guarda como DWG.' }[kind];
+  } catch (err) {
+    m.textContent = err === CANCEL ? 'Generación cancelada.' : err && err.code === 'declined' ? 'Descarga cancelada.' : `No se pudo guardar el ${what} (` + (err && (err.code || err.message) || 'error') + ').';
+  } finally {
+    busy = false; $('fs').disabled = false; $('prog').classList.add('hide'); render();
+  }
+}
+$('cancel').addEventListener('click', () => { cancelReq = true; $('dlmsg').textContent = 'Cancelando…'; });
+$('f').addEventListener('submit', e => { e.preventDefault(); run('pdf'); });
+$('dxf').addEventListener('click', () => run('script'));
+$('dxfz').addEventListener('click', () => run('dxf'));
+if (STANDALONE) { $('dxfz').textContent = 'Descargar DXF'; $('dxf').textContent = 'Descargar script para AutoCAD (.scr)'; $('cadHint').textContent = 'Los dos dibujan el polígono, la grilla y las coordenadas en UTM reales, en las capas de tu plantilla. El DXF se abre directo; el script se ejecuta con el comando SCRIPT.'; }
+window.__plano = { build, plan, makePdf, makeScript, makeDxf, views: () => views, sheets: () => views.map(build), set: r => { rings = r; ringsId++; planned = null; render(); } }; // used by tests
+render();
+}
+</script>
+</body>
+</html>
