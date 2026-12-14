@@ -17,6 +17,7 @@ h1{font-size:clamp(26px,4vw,40px)}
 h2{font-size:15px;margin:18px 0 8px;color:var(--mute)}
 header{padding:20px 20px 12px;max-width:1500px;margin:auto}
 header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
+nav.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}nav.tabs a{font:600 15px "Inter Tight",Inter,sans-serif;padding:10px 16px;border-radius:6px;color:var(--ink);text-decoration:none;border:1px solid var(--line);min-height:44px;display:inline-flex;align-items:center}nav.tabs a[aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 main{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:16px;padding:0 20px 24px;max-width:1500px;margin:auto}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
 form{background:var(--panel);padding:16px;border-radius:8px}
@@ -61,6 +62,7 @@ fieldset{border:0;margin:0;padding:0}
 </head>
 <body>
 <header>
+<nav class="tabs" aria-label="Tipo de plano"><a href="./" aria-current="page">Planos desde KMZ</a><a href="perimetrico/">Plano perimétrico</a></nav>
 <h1>Plano topográfico desde KMZ</h1>
 <p>Sube el polígono, elige escala y hoja, y descarga el PDF a tamaño real con tu plantilla. Imprime al 100 % para que cada cuadro mida lo indicado.</p>
 </header>
