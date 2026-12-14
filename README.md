@@ -16,6 +16,6 @@ Abre `index.html` (o la página de GitHub Pages del repositorio), sube el KMZ, e
 
 ## Fuente
 
-`index.html` se genera desde `fuente/src.html` reemplazando `__TPL__` por `fuente/template.json` y `__HERSHEY__` por `fuente/hershey.json` (JSON minificado, con `<` escrito como `<`). `fuente/build.py` extrae la plantilla del PDF original.
+`index.html` se genera con `fuente/mkidx.py` desde `fuente/src.html`, reemplazando `__TPL__`, `__HERSHEY__`, `__CAD__` y `__UBIGEO__` por `template.json`, `hershey.json`, `cad.json` y `ubigeo.json` (JSON minificado, con `<` escrito como `\u003c`). `fuente/build.py` extrae la plantilla del PDF original, `fuente/cadtpl.py` la convierte para el bloque de AutoCAD y `fuente/ubigeo.py` compacta los límites distritales.
 
 La fuente de trazo es Hershey Sans 1-stroke. The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards.
