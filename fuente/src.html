@@ -92,6 +92,7 @@ fieldset{border:0;margin:0;padding:0}
 <small>Datum WGS84. La zona se detecta sola al subir el archivo.</small>
 
 <h2>Cuadro de título</h2>
+<small id="ubiTxt">Distrito, provincia y departamento se completan solos al subir el KMZ.</small>
 <label for="title">Título</label><input id="title" value="PLANO TOPOGRÁFICO">
 <label for="name">Nombre del predio</label><input id="name" value="LOTE 216, LOTE 217">
 <div class="row3">
@@ -138,6 +139,8 @@ fieldset{border:0;margin:0;padding:0}
 <script type="application/json" id="hershey">__HERSHEY__</script>
 <!-- la misma plantilla como polilíneas y rellenos para el bloque de AutoCAD (fuente/cadtpl.py), en puntos A1 con y hacia arriba -->
 <script type="application/json" id="cadtpl">__CAD__</script>
+<!-- límites distritales INEI (github.com/juaneladio/peru-geojson), compactados con fuente/ubigeo.py: todo se calcula en el navegador -->
+<script type="application/json" id="ubigeo">__UBIGEO__</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -210,6 +213,42 @@ function txtNum(str, x, y, h, rot) {
   return `<path d="${d}" fill="none" stroke="#000" stroke-width="0.12" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 const boldText = (s, x, y, cap, wf = 1) => `<text x="${f2(x)}" y="${f2(y)}" font-family="helvetica" font-weight="bold" font-size="${f2(cap / 0.718)}" text-anchor="middle"${wf !== 1 ? ` transform="translate(${f2(x)} 0) scale(${wf} 1) translate(${f2(-x)} 0)"` : ''}>${esc(s)}</text>`;
+
+// ---------- district, province and department from the polygon ----------
+let UBI = null;
+function ubiLoad() {                       // decode once: integer deltas of 1e-4 degree -> rings with a bbox per district
+  const { n, g, late } = JSON.parse($('ubigeo').textContent);
+  UBI = n.map((names, i) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const rings = g[i].map(d => { const r = []; let x = 0, y = 0; for (let j = 0; j < d.length; j += 2) { x += d[j]; y += d[j + 1]; const X = x / 1e4, Y = y / 1e4; r.push([X, Y]); if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; } return r; });
+    return { names, rings, bb: [x0, y0, x1, y1], late: i >= n.length - late };
+  });
+}
+function ubiAt(x, y) {                     // districts without their own outline come last and only fill their gap
+  for (const pass of [false, true]) for (const d of UBI) {
+    if (d.late !== pass || x < d.bb[0] || x > d.bb[2] || y < d.bb[1] || y > d.bb[3]) continue;
+    let c = false; for (const r of d.rings) if (inPoly(x, y, r)) c = !c;
+    if (c) return d;
+  }
+  return null;
+}
+// samples points along the outline and keeps every district holding at least 3 % of the samples
+function ubigeo(rs) {
+  if (!UBI) ubiLoad();
+  const pts = []; let len = 0;
+  for (const r of rs) for (let i = 0; i < r.length; i++) len += Math.hypot(r[(i + 1) % r.length][0] - r[i][0], r[(i + 1) % r.length][1] - r[i][1]);
+  const step = Math.max(len / 3000, 1e-4);
+  for (const r of rs) for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step);
+    for (let j = 0; j < n; j++) pts.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]);
+  }
+  const count = new Map();
+  for (const [x, y] of pts) { const d = ubiAt(x, y); if (d) count.set(d, (count.get(d) || 0) + 1); }
+  const hit = [...count].filter(([, c]) => c >= 0.03 * pts.length).sort((a, b) => b[1] - a[1]).map(([d]) => d.names);
+  if (!hit.length) return null;
+  const list = k => { const u = [...new Set(hit.map(h => h[k]))]; return u.length < 2 ? u.join('') : u.slice(0, -1).join(', ') + ' Y ' + u[u.length - 1]; };
+  return { dep: list(0), prov: list(1), dist: list(2) };
+}
 
 // ---------- sheet ----------
 function sheetSize() {
@@ -440,6 +479,9 @@ $('file').addEventListener('change', async e => {
     const [lon, lat] = rings[0][0];
     $('zone').value = Math.floor((lon + 180) / 6) + 1; $('hemi').value = lat < 0 ? 'S' : 'N';
     $('rmFile').classList.remove('hide');
+    const loc = ubigeo(rings);
+    if (loc) { $('dist').value = loc.dist; $('prov').value = loc.prov; $('dep').value = loc.dep; }
+    $('ubiTxt').textContent = loc ? 'Ubicación detectada del KMZ (límites INEI). Puedes corregirla.' : 'El KMZ está fuera del Perú: completa la ubicación a mano.';
     await tick(); render();
   } catch (err) { clearKmz(); $('msg').className = 'msg warn'; $('msg').textContent = err.message; }
 });
@@ -571,7 +613,7 @@ $('cancel').addEventListener('click', () => { cancelReq = true; $('dlmsg').textC
 $('f').addEventListener('submit', e => { e.preventDefault(); run('pdf'); });
 $('dxf').addEventListener('click', () => run('script'));
 if (STANDALONE) { $('dxf').textContent = 'Descargar script para AutoCAD (.scr)'; $('cadHint').textContent = CAD_HINT + ' Ejecútalo con el comando SCRIPT.'; }
-window.__plano = { build, plan, makePdf, makeScript, views: () => views, sheets: () => views.map(build), set: r => { rings = r; ringsId++; planned = null; render(); } }; // used by tests
+window.__plano = { ubigeo, build, plan, makePdf, makeScript, views: () => views, sheets: () => views.map(build), set: r => { rings = r; ringsId++; planned = null; render(); } }; // used by tests
 render();
 }
 </script>
