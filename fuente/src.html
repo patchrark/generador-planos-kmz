@@ -111,7 +111,7 @@ fieldset{border:0;margin:0;padding:0}
 
 <button id="dl" type="submit" disabled>Descargar PDF</button>
 <button id="dxf" type="button" disabled>Descargar script para AutoCAD (.txt)</button>
-<small id="cadHint">Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma un layout "LAMINAS GEOMATICA" con todas las láminas, cada una con su plantilla y su ventana a escala. Cámbiale la extensión a .scr y ejecútalo con el comando SCRIPT.</small>
+<small id="cadHint">Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma el layout "Layout1" con todas las láminas, cada una con su plantilla y su ventana a escala. Cámbiale la extensión a .scr y ejecútalo con el comando SCRIPT.</small>
 </fieldset>
 <div id="prog" class="hide"><progress id="bar" value="0" max="1"></progress><button id="cancel" type="button" class="ghost">Cancelar</button></div>
 <div class="msg warn ask hide" id="ask" role="alertdialog" aria-labelledby="askTxt"><p id="askTxt"></p><button id="askOk" type="button" class="yes"></button><button id="askNo" type="button" class="ghost">No, volver</button></div>
@@ -153,7 +153,7 @@ const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', '
 const TPL = JSON.parse($('tpl').textContent);
 const HER = JSON.parse($('hershey').textContent);
 const CAD = JSON.parse($('cadtpl').textContent);
-const CAD_HINT = 'Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma un layout "LAMINAS GEOMATICA" con todas las láminas, cada una con su plantilla y su ventana a escala.';
+const CAD_HINT = 'Dibuja el polígono, la grilla y las coordenadas en UTM reales en el Model, y arma el layout "Layout1" con todas las láminas, cada una con su plantilla y su ventana a escala.';
 // txt.shx digits on a 4×6 grid (grid labels of the original)
 const TXT = { '0': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0'], '1': ['1,5 2,6 2,0', '1,0 3,0'], '2': ['0,5 1,6 3,6 4,5 4,4 0,0 4,0'], '3': ['0,5 1,6 3,6 4,5 4,4 3,3 4,2 4,1 3,0 1,0 0,1', '1,3 3,3'], '4': ['3,0 3,6 0,2 4,2'], '5': ['4,6 0,6 0,3 3,3 4,2 4,1 3,0 1,0 0,1'], '6': ['3,6 1,6 0,5 0,1 1,0 3,0 4,1 4,2 3,3 0,3'], '7': ['0,6 4,6 1,0'], '8': ['1,3 0,4 0,5 1,6 3,6 4,5 4,4 3,3 1,3 0,2 0,1 1,0 3,0 4,1 4,2 3,3'], '9': ['1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,4 1,3 4,3'] };
 let rings = [];
@@ -463,7 +463,7 @@ async function makePdf(list, progress = () => {}) {
   return doc;
 }
 // AutoCAD script (AutoLISP entmake: immune to OSNAP). Model: polygon, grid and coordinates in UTM metres.
-// Layout "LAMINAS GEOMATICA": every sheet side by side in millimetres, each with the template block, its title-block texts
+// Layout "Layout1": every sheet side by side in millimetres, each with the template block, its title-block texts
 // and a locked viewport at the chosen scale on its own cut (as in the company's own drawings: one layout, many sheets)
 function makeScript(list) {
   const n4 = v => v.toFixed(4), R = v => Number.isInteger(v) ? v + '.0' : v, L = [], { U, k } = list[0].cad, th = 6.24 / k;
@@ -478,16 +478,14 @@ function makeScript(list) {
   const block = (name, items) => {           // template paths (A1 points, y up) as one block, defined once
     L.push(`(entmake '((0 . "BLOCK")(2 . "${name}")(70 . 0)(10 0.0 0.0 0.0)))`);
     for (const [c, w, fill, loops] of items) {
-      if (fill) {
-        L.push(`(entmake '((0 . "HATCH")(100 . "AcDbEntity")(8 . "0")${col(c)}(100 . "AcDbHatch")(10 0.0 0.0 0.0)(210 0.0 0.0 1.0)(2 . "SOLID")(70 . 1)(71 . 0)(91 . ${loops.length})`);
-        loops.forEach(([, p], i) => L.push(`(92 . ${i ? 2 : 7})(72 . 0)(73 . 1)(93 . ${p.length / 2})`, ...pts(p, 2), '(97 . 0)'));
-        L.push('(75 . 0)(76 . 1)(98 . 1)(10 0.0 0.0 0.0)))');
-      } else for (const [closed, p] of loops) L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "0")${col(c)}(100 . "AcDbPolyline")(90 . ${p.length / 2})(70 . ${closed})(43 . ${n4(w)})`, ...pts(p, 2), '))');
+      // fills come as triangles (SOLID): an entmake HATCH inside a block definition made AutoCAD drop the whole block
+      if (fill) for (let i = 0; i < loops.length; i += 6) { const [a, b, d, e, f, g] = loops.slice(i, i + 6).map(R); L.push(`(entmake '((0 . "SOLID")(8 . "0")${col(c)}(10 ${a} ${b} 0.0)(11 ${d} ${e} 0.0)(12 ${f} ${g} 0.0)(13 ${f} ${g} 0.0)))`); }
+      else for (const [closed, p] of loops) L.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "0")${col(c)}(100 . "AcDbPolyline")(90 . ${p.length / 2})(70 . ${closed})(43 . ${n4(w)})`, ...pts(p, 2), '))');
     }
     L.push(`(entmake '((0 . "ENDBLK")))`);
   };
 
-  L.push('(vl-load-com)', '(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")');
+  L.push('(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")', '(setq geoOs (getvar "OSMODE") geoLcv (getvar "LAYOUTCREATEVIEWPORT") geoCl (getvar "CLAYER"))', '(setvar "OSMODE" 0)');
   lay('0POLIGONO WGS84', 2); lay('GRILLA', 8); lay('COORD', 7); lay('MEMBRETE', 7); if (list.length > 1) lay('LAMINAS', 6);
   style('GEO_ROMANS', 'romans.shx'); style('GEO_ARIAL_N', 'arialbd.ttf');
   for (const r of U) pline('0POLIGONO WGS84', r);
@@ -500,11 +498,15 @@ function makeScript(list) {
   L.push('(command "_.ZOOM" "_E")');
 
   block('GEOMATICA_MEMBRETE', CAD.panel); block('GEOMATICA_NORTE', CAD.north);
-  L.push('(setq geoLay "LAMINAS GEOMATICA" geoDoc (vla-get-ActiveDocument (vlax-get-acad-object)))',
-    '(if (member geoLay (layoutlist)) (command "_.-LAYOUT" "_Delete" geoLay))',
-    '(setq geoLcv (getvar "LAYOUTCREATEVIEWPORT"))', '(setvar "LAYOUTCREATEVIEWPORT" 0)', '(command "_.-LAYOUT" "_New" geoLay)', '(setvar "LAYOUTCREATEVIEWPORT" geoLcv)', '(setvar "CTAB" geoLay)', '(setvar "MAXACTVP" 64)',
-    '(if (setq ss (ssget "_X" (list (cons 0 "VIEWPORT") (cons 410 geoLay)))) (foreach e (vl-remove-if (quote listp) (mapcar (quote cadr) (ssnamex ss))) (if (/= 1 (cdr (assoc 69 (entget e)))) (entdel e))))',
-    '(defun geovp (cx cy w h vx vy sc / vp) (setq vp (vla-AddPViewport (vla-get-PaperSpace geoDoc) (vlax-3d-point cx cy 0.0) w h)) (vla-put-Layer vp "MEMBRETE") (vla-put-ViewportOn vp :vlax-true) (vla-put-MSpace geoDoc :vlax-true) (vla-put-ActivePViewport geoDoc vp) (vla-ZoomCenter (vlax-get-acad-object) (vlax-3d-point vx vy 0.0) (/ h sc)) (vla-put-MSpace geoDoc :vlax-false) (vla-put-CustomScale vp sc) (vla-put-DisplayLocked vp :vlax-true) vp)');
+  // the sheets go to "Layout1"; AutoCAD's empty Layout1/Layout2 (or our own earlier sheets, all on MEMBRETE) are removed first
+  L.push('(defun geoVacio (n / ss i e ok) (setq ok T) (if (setq ss (ssget "_X" (list (cons 410 n)))) (repeat (setq i (sslength ss)) (setq e (entget (ssname ss (setq i (1- i))))) (if (not (or (= (cdr (assoc 0 e)) "VIEWPORT") (= (cdr (assoc 8 e)) "MEMBRETE"))) (setq ok nil)))) ok)',
+    '(if (member "GEOMATICA_TMP" (layoutlist)) (command "_.-LAYOUT" "_Delete" "GEOMATICA_TMP"))',
+    '(setvar "LAYOUTCREATEVIEWPORT" 0)', '(command "_.-LAYOUT" "_New" "GEOMATICA_TMP")', '(setvar "LAYOUTCREATEVIEWPORT" geoLcv)',
+    '(foreach n (list "Layout1" "Layout2" "LAMINAS GEOMATICA") (if (and (member n (layoutlist)) (geoVacio n)) (command "_.-LAYOUT" "_Delete" n)))',
+    '(setq geoLay (if (member "Layout1" (layoutlist)) "LAMINAS GEOMATICA" "Layout1"))',
+    '(command "_.-LAYOUT" "_Rename" "GEOMATICA_TMP" geoLay)', '(setvar "CTAB" geoLay)', '(setvar "MAXACTVP" 64)',
+    // one viewport per sheet with plain commands (MVIEW, MSPACE + CVPORT, ZOOM Center nXP, MVIEW Lock): the ActiveX route stopped after the first sheet
+    '(defun geovp (x1 y1 x2 y2 vx vy sc / e) (command "_.ZOOM" "_W" (list x1 y1) (list x2 y2)) (setvar "CLAYER" "MEMBRETE") (command "_.MVIEW" (list x1 y1) (list x2 y2)) (setq e (entlast)) (command "_.MSPACE") (setvar "CVPORT" (cdr (assoc 69 (entget e)))) (command "_.ZOOM" "_C" (list vx vy) (strcat (rtos sc 2 12) "XP")) (command "_.PSPACE") (command "_.MVIEW" "_Lock" "_ON" e ""))');
   const cols = Math.ceil(Math.sqrt(list.length)), gap = 50;
   list.forEach((b, i) => {
     const c = b.cad, u = 25.4 / 72 * c.sf, ox = (i % cols) * (c.Wmm + gap), oy = -Math.floor(i / cols) * (c.Hmm + gap);
@@ -514,11 +516,11 @@ function makeScript(list) {
     for (const [name, at] of [['GEOMATICA_MEMBRETE', P(c.dx, c.dy)], ['GEOMATICA_NORTE', P(0, 0)]])
       L.push(`(entmake '((0 . "INSERT")(8 . "MEMBRETE")(2 . "${name}")(10 ${n4(at[0])} ${n4(at[1])} 0.0)(41 . ${n4(u)})(42 . ${n4(u)})(43 . ${n4(u)})))`);
     for (const [kind, t, x, y, h, wf] of c.texts) { const [px, py] = P(x, y); text('MEMBRETE', px, py, h * u, t, 0, kind === 'b' ? 'GEO_ARIAL_N' : 'GEO_ROMANS', kind === 'b', wf); }
-    const [cx, cy] = P(c.fx + c.fw / 2, c.fy + c.fh / 2);
-    L.push(`(geovp ${n4(cx)} ${n4(cy)} ${n4(c.fw * u)} ${n4(c.fh * u)} ${n4(c.cE)} ${n4(c.cN)} ${(u * c.k).toPrecision(10)})`);
+    const [x1, y1] = P(c.fx, c.fy + c.fh), [x2, y2] = P(c.fx + c.fw, c.fy);
+    L.push(`(geovp ${n4(x1)} ${n4(y1)} ${n4(x2)} ${n4(y2)} ${n4(c.cE)} ${n4(c.cN)} ${(u * c.k).toPrecision(10)})`);
   });
   if (list.length > 1) L.push('(command "_.VPLAYER" "_Freeze" "LAMINAS" "_All" "")');
-  L.push('(command "_.ZOOM" "_E")', '(princ)');
+  L.push('(setvar "CLAYER" geoCl)', '(setvar "OSMODE" geoOs)', '(command "_.ZOOM" "_E")', '(princ)');
   return L.join('\r\n') + '\r\n';
 }
 let downloads = null;
@@ -549,7 +551,7 @@ async function run(kind, confirmed) {
     $('prog').classList.add('hide'); m.textContent = 'Guardando…';
     await downloads.save({ filename, data });
     lastGen = { kind, key };
-    m.textContent = { pdf: 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".', script: (STANDALONE ? 'Script guardado. En AutoCAD escribe SCRIPT y elige el .scr.' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo.') + ' Las láminas quedan en el layout "LAMINAS GEOMATICA". Luego guarda como DWG.' }[kind];
+    m.textContent = { pdf: 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".', script: (STANDALONE ? 'Script guardado. En AutoCAD escribe SCRIPT y elige el .scr.' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo.') + ' Las láminas quedan en el layout "Layout1". Luego guarda como DWG.' }[kind];
   } catch (err) {
     m.textContent = err === CANCEL ? 'Generación cancelada.' : err && err.code === 'declined' ? 'Descarga cancelada.' : `No se pudo guardar el ${what} (` + (err && (err.code || err.message) || 'error') + ').';
   } finally {
