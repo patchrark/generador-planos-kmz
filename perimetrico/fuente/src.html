@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plano perimétrico</title>
+<meta name="claude:search" content="Herramienta de prueba para generar un plano perimétrico imprimible a escala a partir de las coordenadas UTM de un polígono o de un archivo DWG o DXF con el polígono dibujado. Calcula área, perímetro, distancias y ángulos internos, arma el cuadro de datos técnicos y el cuadro de título, y descarga un PDF vectorial y un script para AutoCAD. Parecido a una lámina de plano de CAD.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#20252a);--ink:light-dark(#0d0f11,#eef1f3);--mute:light-dark(#4b545c,#a3adb5);--line:light-dark(#b4bdc5,#39424a);--red:#e8251a;--desk:light-dark(#aeb7bf,#0c0e10)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,4vw,40px)}
+h2{font-size:15px;margin:18px 0 8px;color:var(--mute)}
+header{padding:20px 20px 12px;max-width:1500px;margin:auto}
+header p{margin:6px 0 0;color:var(--mute);max-width:72ch}
+nav.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}nav.tabs a{font:600 15px "Inter Tight",Inter,sans-serif;padding:10px 16px;border-radius:6px;color:var(--ink);text-decoration:none;border:1px solid var(--line);min-height:44px;display:inline-flex;align-items:center}nav.tabs a[aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav.tabs.hide{display:none}
+main{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;padding:0 20px 24px;max-width:1500px;margin:auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+form{background:var(--panel);padding:16px;border-radius:8px}
+label{display:block;font-size:13px;color:var(--mute);margin-top:8px}
+input,select,textarea{display:block;width:100%;font:16px Inter,sans-serif;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);min-height:44px}
+textarea{font:14px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+#notes{font:14px/1.4 Inter,sans-serif}
+input[type=file]{padding:8px}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+:focus-visible{outline:3px solid var(--red);outline-offset:1px}
+button{font:600 16px "Inter Tight",Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;cursor:pointer}
+#dl{background:var(--red);color:#fff;width:100%;margin-top:16px}
+#scr{background:var(--ink);color:var(--bg);width:100%;margin:8px 0 6px}
+#dl:disabled,#scr:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.link{background:none;color:var(--red);text-decoration:underline;padding:0 4px;min-height:0}
+#useTxt{margin-top:8px}
+.stage{align-self:start;background:var(--desk);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:10px}
+#sheet{width:100%;height:auto;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.25);display:block}
+.msg{font-size:14px;padding:10px 12px;border-radius:6px;background:var(--panel)}
+.msg.warn{border-left:4px solid var(--red)}
+.msg:empty{display:none}
+.stats{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:14px}
+.stats b{font:600 20px "Inter Tight",sans-serif;display:block}
+.hide{display:none}
+.filerow{display:flex;gap:8px;align-items:center}.filerow input{flex:1}
+#prog{display:flex;gap:10px;align-items:center;margin-top:10px}
+#prog.hide{display:none}
+#bar{flex:1;height:14px;accent-color:var(--red)}
+.ask p{margin:0 0 8px}.ask .yes{background:var(--red);color:#fff;margin-right:8px}
+#reset{margin-top:14px;padding:0}
+small{color:var(--mute);font-size:13px;display:block;margin-top:4px}
+fieldset{border:0;margin:0;padding:0}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:12px 0 0}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+<nav class="tabs hide" id="tabs" aria-label="Tipo de plano"><a href="../">Planos desde KMZ</a><a href="./" aria-current="page">Plano perimétrico</a></nav>
+<h1>Plano perimétrico</h1>
+<p>Sube el DWG o DXF con el polígono, o pega sus coordenadas UTM. La página calcula área, perímetro, distancias y ángulos, arma el cuadro de datos técnicos y descarga el PDF a escala o el script para AutoCAD. Versión de prueba.</p>
+</header>
+<main>
+<form id="f" autocomplete="off">
+<fieldset id="fs">
+<h2>Polígono</h2>
+<label for="file">Archivo DWG o DXF (o un .txt/.csv con coordenadas)</label>
+<div class="filerow"><input id="file" type="file" accept=".dwg,.dxf,.txt,.csv"><button id="rmFile" type="button" class="ghost hide" aria-label="Quitar el archivo">✕ Quitar</button></div>
+<div class="hide" id="pickBox"><label for="pick">Polígono del archivo</label><select id="pick"></select></div>
+<p class="or">o pega las coordenadas</p>
+<label for="coords">Una fila por vértice: nombre (opcional), Este, Norte</label>
+<textarea id="coords" rows="6" spellcheck="false" placeholder="A 276455.5275 8663888.0719&#10;B 276474.3947 8663872.9547&#10;C 276465.6389 8663862.0249&#10;D 276446.8722 8663877.1465"></textarea>
+<button id="useTxt" type="button" class="ghost">Usar estas coordenadas</button>
+
+<h2>Escala y hoja</h2>
+<div class="row3">
+<div><label for="scale">Escala 1:</label><input id="scale" type="number" min="1" step="1" value="200"></div>
+<div><label for="size">Hoja</label><select id="size"><option selected>A3</option><option>A2</option><option>A1</option><option>A0</option></select></div>
+<div><label for="cell">Grilla (cm)</label><input id="cell" type="number" min="1" step="0.5" value="10"></div>
+</div>
+
+<h2>Proyección</h2>
+<div class="row">
+<div><label for="datum">Datum</label><input id="datum" value="WGS84"></div>
+<div><label for="projn">Proyección</label><input id="projn" value="UTM"></div>
+</div>
+<div class="row">
+<div><label for="zone">Zona UTM</label><input id="zone" type="number" min="1" max="60" value="18"></div>
+<div><label for="hemi">Hemisferio</label><select id="hemi"><option value="S">Sur</option><option value="N">Norte</option></select></div>
+</div>
+
+<h2>Cuadro de título</h2>
+<small id="ubiTxt">Distritos, provincia y departamento se completan solos con el polígono (límites INEI).</small>
+<label for="title">Título</label><input id="title" value="PLANO PERIMETRICO">
+<label for="name">Texto en el polígono</label><input id="name" value="PREDIO">
+<label for="dist">Distritos</label><input id="dist" value="">
+<div class="row">
+<div><label for="prov">Provincia</label><input id="prov" value=""></div>
+<div><label for="dep">Departamento</label><input id="dep" value=""></div>
+</div>
+<label for="date">Fecha</label><input id="date" value="">
+<label for="notes">Notas generales (una por línea)</label>
+<textarea id="notes" rows="5">LEVANTAMIENTO POR MÉTODO INDIRECTO (FOTOGRAMETRIA APOYADO EN PLATAFORMA RPA).
+LEVANTADO EN ENERO 2026.
+LA CUADRÍCULA ESTÁ REPRESENTADA EN EL SISTEMA DE REFERENCIA DATUM WGS84</textarea>
+<div class="row">
+<div><label for="code">Lámina</label><input id="code" value="PP_01"></div>
+<div><label for="sheetNo">Número</label><input id="sheetNo" value="01/01"></div>
+</div>
+
+<button id="dl" type="submit" disabled>Descargar PDF</button>
+<button id="scr" type="button" disabled>Descargar script para AutoCAD (.txt)</button>
+<small>El script dibuja en el Model el polígono, los vértices, las distancias y el área en UTM reales, y arma "Layout1" con el marco, el cuadro de datos técnicos, el cuadro de título, la grilla y una ventana a escala. <span id="scrHint">Cámbiale la extensión a .scr y ejecútalo</span> con el comando SCRIPT.</small>
+</fieldset>
+<div id="prog" class="hide"><progress id="bar"></progress><button id="cancel" type="button" class="ghost">Cancelar</button></div>
+<div class="msg warn ask hide" id="ask" role="alertdialog" aria-labelledby="askTxt"><p id="askTxt"></p><button id="askOk" type="button" class="yes"></button><button id="askNo" type="button" class="ghost">No, volver</button></div>
+<div class="msg warn hide" id="stale" role="status"></div>
+<p class="msg" id="dlmsg" role="status"></p>
+<button id="reset" type="button" class="link">Reiniciar todo</button>
+</form>
+
+<section class="stage" aria-label="Vista previa">
+<div class="msg" id="msg" role="status">Sube un DWG o DXF, o pega las coordenadas, para ver el plano.</div>
+<div class="stats" id="stats"></div>
+<svg id="sheet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 297"></svg>
+</section>
+</main>
+
+<!-- Marco, cuadro de título, logo y norte del plano PLANO PERIMETRICO_JM (Layout1, A3), en mm de papel (fuente/tpl.py) -->
+<script type="application/json" id="tpl">__TPL__</script>
+<!-- Hershey Sans 1-stroke (equivalente a romans.shx).
+ The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of Standards.
+ The format of the Font data in this distribution was originally created by James Hurt, Cognition, Inc., 900 Technology Park Drive, Billerica, MA 01821 (mit-eddie!ci-dandelion!hurt).
+ SVG conversion by Windell H. Oskay, www.evilmadscientist.com -->
+<script type="application/json" id="hershey">__HERSHEY__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.4/dist/svg2pdf.umd.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const SIZES = { A0: [1189, 841], A1: [841, 594], A2: [594, 420], A3: [420, 297] };
+const SCALES = [50, 100, 200, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 12500, 15000, 20000, 25000, 50000];
+const FIELDS = ['coords', 'scale', 'size', 'cell', 'datum', 'projn', 'zone', 'hemi', 'title', 'name', 'dist', 'prov', 'dep', 'date', 'notes', 'code', 'sheetNo'];
+const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SETIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+const TPL = JSON.parse($('tpl').textContent);
+const HER = JSON.parse($('hershey').textContent);
+// colours and sizes of the original drawing (A3, 1:200): sizes in paper mm
+const C = { poly: '#ff0000', vtx: '#260000', dist: '#ff00ff', grid: '#808080', coord: '#260000' };
+const MAP = { x0: 15.9, y0: 20.85, r: 97.6, b: 20.75 };      // map window: right and bottom insets from the sheet edges
+const COL = 92.6;                                            // right column starts W - 92.6, is 76.7 wide
+const CW = [9.4, 7.9, 12.7, 16.5, 13.8, 16.4];               // columns of the "cuadro de datos técnicos"
+let pts = [];          // [{name, e, n}] in drawing order, first vertex first
+let cands = [];        // polygons found in the CAD file
+
+try { const s = JSON.parse(localStorage.getItem('planoPerim1') || '{}'); for (const k of FIELDS) if (s[k] != null) $(k).value = s[k]; } catch (e) {}
+if (!$('date').value) { const d = new Date(); $('date').value = MESES[d.getMonth()] + ' ' + d.getFullYear(); }
+const save = () => { try { localStorage.setItem('planoPerim1', JSON.stringify(Object.fromEntries(FIELDS.map(k => [k, $(k).value])))); } catch (e) {} };
+
+// ---------- geometry ----------
+const f2 = n => Math.round(n * 100) / 100;
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = (n, d = 2) => n.toLocaleString('es-PE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const signedArea = p => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.e * b.n - b.e * a.n; }, 0) / 2;
+const dms = deg => { let s = Math.round(deg * 3600); const d = Math.floor(s / 3600); s -= d * 3600; const m = Math.floor(s / 60); return `${d}°${m}'${s - m * 60}"`; };
+function survey(p) {
+  const ccw = signedArea(p) > 0, n = p.length;
+  const sides = p.map((a, i) => { const b = p[(i + 1) % n]; return { from: a.name, to: b.name, d: Math.hypot(b.e - a.e, b.n - a.n) }; });
+  const ang = p.map((c, i) => {
+    const a = p[(i + n - 1) % n], b = p[(i + 1) % n], ax = a.e - c.e, ay = a.n - c.n, bx = b.e - c.e, by = b.n - c.n;
+    let t = Math.atan2(bx * ay - by * ax, bx * ax + by * ay) * 180 / Math.PI; if (t < 0) t += 360;   // from next to previous, counter-clockwise
+    return ccw ? t : 360 - t;
+  });
+  return { sides, ang, area: Math.abs(signedArea(p)), per: sides.reduce((s, x) => s + x.d, 0), angSum: ang.reduce((s, x) => s + x, 0) };
+}
+// a point inside the polygon for its label: centroid, or the middle of the widest horizontal chord through it
+function labelPoint(p) {
+  let a = 0, x = 0, y = 0;
+  p.forEach((q, i) => { const r = p[(i + 1) % p.length], c = q.e * r.n - r.e * q.n; a += c; x += (q.e + r.e) * c; y += (q.n + r.n) * c; });
+  const c = { e: x / (3 * a), n: y / (3 * a) };
+  if (inPoly(c.e, c.n, p)) return c;
+  const xs = []; p.forEach((q, i) => { const r = p[(i + 1) % p.length]; if ((q.n > c.n) !== (r.n > c.n)) xs.push(q.e + (c.n - q.n) * (r.e - q.e) / (r.n - q.n)); });
+  xs.sort((s, t) => s - t); let best = 0; for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > xs[best + 1] - xs[best]) best = i;
+  return xs.length > 1 ? { e: (xs[best] + xs[best + 1]) / 2, n: c.n } : c;
+}
+function inPoly(x, y, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; const [ax, ay, bx, by] = a.e !== undefined ? [a.e, a.n, b.e, b.n] : [a[0], a[1], b[0], b[1]]; if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) c = !c; } return c; }
+const letters = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+
+// ---------- coordinates typed or pasted ----------
+function parseCoords(text) {
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const tok = line.trim().split(/[\s;,\t]+/).filter(Boolean);
+    if (!tok.length) continue;
+    const nums = tok.map(t => /^-?\d+(\.\d+)?$/.test(t) ? +t : NaN);
+    // Este: 6 digits (100 000 – 999 999), Norte: 7 digits; anything before them is the vertex name
+    let i = nums.findIndex((v, j) => v >= 100000 && v < 1000000 && nums[j + 1] >= 1000000 && nums[j + 1] < 10000000);
+    if (i < 0) continue;
+    const name = i > 0 ? tok.slice(0, i).join(' ') : '';
+    out.push({ name, e: nums[i], n: nums[i + 1] });
+  }
+  return finish(out);
+}
+// drop a repeated closing vertex, name unnamed vertices A, B, C…
+function finish(p) {
+  p = p.filter((q, i) => i === 0 || Math.hypot(q.e - p[i - 1].e, q.n - p[i - 1].n) > 1e-6);
+  if (p.length > 2 && Math.hypot(p[0].e - p[p.length - 1].e, p[0].n - p[p.length - 1].n) < 1e-6) p.pop();
+  if (p.some(q => !q.name) || new Set(p.map(q => q.name)).size !== p.length) p.forEach((q, i) => { q.name = letters(i); });
+  return p;
+}
+
+// ---------- DWG / DXF (LibreDWG compiled to WebAssembly, loaded only when a drawing is opened) ----------
+let libP = null;
+const loadLib = () => libP || (libP = import('./lib/dist/libredwg-web.js').then(async m => ({ m, lib: await m.LibreDwg.create(new URL('./lib/wasm', location.href).href.replace(/\/$/, '')) })));
+async function readCad(file) {
+  const { m, lib } = await loadLib();
+  const buf = await file.arrayBuffer();
+  const dwg = lib.dwg_read_data(buf, /\.dxf$/i.test(file.name) ? m.Dwg_File_Type.DXF : m.Dwg_File_Type.DWG);
+  if (!dwg) throw new Error('No se pudo leer el archivo. Guárdalo de nuevo en AutoCAD (DWG 2018 o DXF) y vuelve a intentar.');
+  const db = lib.convert(dwg); lib.dwg_free(dwg);
+  const ms = (db.tables.BLOCK_RECORD.entries || []).find(b => /^\*model_space$/i.test(b.name));
+  const ents = db.entities.filter(e => !ms || e.ownerBlockRecordSoftId === ms.handle);
+  const labels = [];
+  for (const e of ents) {
+    if (e.type === 'TEXT' || e.type === 'MTEXT') {
+      const t = String(e.text || '').replace(/\\[A-Za-z][^;]*;|[{}]/g, '').trim();
+      const at = e.type === 'TEXT' ? e.startPoint : e.insertionPoint;
+      if (t && at && t.length <= 6 && !/\s/.test(t) && !/^\d+\.\d+$/.test(t)) labels.push({ t, x: at.x, y: at.y, h: e.textHeight || 1 });
+    }
+  }
+  const found = [];
+  for (const e of ents) {
+    if (e.type !== 'LWPOLYLINE' && e.type !== 'POLYLINE2D' && e.type !== 'POLYLINE3D') continue;
+    const v = (e.vertices || []).map(q => ({ name: '', e: q.x, n: q.y }));
+    const closed = e.type === 'LWPOLYLINE' ? (e.flag & 512) || (e.flag & 1) : e.flag & 1;
+    if (v.length < 3 || (!closed && Math.hypot(v[0].e - v[v.length - 1].e, v[0].n - v[v.length - 1].n) > 1e-6)) continue;
+    found.push({ layer: e.layer, p: v });
+  }
+  // stand-alone points (POINT) with a label each, joined in label order
+  const ptsEnt = ents.filter(e => e.type === 'POINT' && e.position).map(e => ({ name: '', e: e.position.x, n: e.position.y }));
+  if (ptsEnt.length >= 3) found.push({ layer: 'puntos', p: ptsEnt, points: true });
+  for (const c of found) {
+    let p = finish(c.p.map(q => ({ ...q })));
+    const xs = p.map(q => q.e), ys = p.map(q => q.n), diag = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const reach = Math.max(1.5, 0.06 * diag); let hit = 0;
+    const named = p.map(q => {          // nearest short text to each vertex
+      let best = null, bd = reach;
+      for (const l of labels) { const d = Math.hypot(l.x + l.h * 0.35 * l.t.length - q.e, l.y + l.h / 2 - q.n); if (d < bd) { bd = d; best = l; } }
+      if (best) hit++;
+      return best ? best.t : '';
+    });
+    if (hit === p.length && new Set(named).size === p.length) {
+      p.forEach((q, i) => { q.name = named[i]; });
+      if (c.points) p.sort((a, b) => a.name.localeCompare(b.name, 'es', { numeric: true }));
+      else { const first = p.reduce((j, q, i) => q.name.localeCompare(p[j].name, 'es', { numeric: true }) < 0 ? i : j, 0); p = p.slice(first).concat(p.slice(0, first)); }
+    } else if (c.points) continue;
+    c.p = p; c.score = hit / p.length + (/perim|polig|predio|lote|lind/i.test(c.layer) ? 1 : 0);
+    c.area = Math.abs(signedArea(p));
+  }
+  const seen = new Set();
+  return found.filter(c => c.p.length >= 3 && c.score !== undefined).sort((a, b) => b.score - a.score || b.area - a.area)
+    .filter(c => { const k = c.p.map(q => q.e.toFixed(3) + ',' + q.n.toFixed(3)).sort().join(';'); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+// ---------- district, province and department (INEI limits, same data as the KMZ page) ----------
+let UBI = null;
+async function ubigeo(p) {
+  if (!UBI) {
+    const { n, g, late } = await (await fetch('ubigeo.json')).json();
+    UBI = n.map((names, i) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const rings = g[i].map(d => { const r = []; let x = 0, y = 0; for (let j = 0; j < d.length; j += 2) { x += d[j]; y += d[j + 1]; const X = x / 1e4, Y = y / 1e4; r.push([X, Y]); if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; } return r; });
+      return { names, rings, bb: [x0, y0, x1, y1], late: i >= n.length - late };
+    });
+  }
+  const tr = proj4(`+proj=utm +zone=${+$('zone').value || 18}${$('hemi').value === 'S' ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`, '+proj=longlat +datum=WGS84 +no_defs');
+  const ll = p.map(q => tr.forward([q.e, q.n])), samples = [];
+  ll.forEach((a, i) => { const b = ll[(i + 1) % ll.length]; for (let j = 0; j < 20; j++) samples.push([a[0] + (b[0] - a[0]) * j / 20, a[1] + (b[1] - a[1]) * j / 20]); });
+  const count = new Map();
+  for (const [x, y] of samples) {
+    let hitD = null;
+    for (const pass of [false, true]) { for (const d of UBI) { if (d.late !== pass || x < d.bb[0] || x > d.bb[2] || y < d.bb[1] || y > d.bb[3]) continue; let c = false; for (const r of d.rings) if (inPoly(x, y, r)) c = !c; if (c) { hitD = d; break; } } if (hitD) break; }
+    if (hitD) count.set(hitD, (count.get(hitD) || 0) + 1);
+  }
+  const hit = [...count].filter(([, c]) => c >= 0.03 * samples.length).sort((a, b) => b[1] - a[1]).map(([d]) => d.names);
+  if (!hit.length) return null;
+  const list = k => { const u = [...new Set(hit.map(h => h[k]))]; return u.length < 2 ? u.join('') : u.slice(0, -1).join(', ') + ' Y ' + u[u.length - 1]; };
+  return { dep: list(0), prov: list(1), dist: list(2) };
+}
+
+// ---------- text ----------
+// romans-like text: Hershey strokes, cap height h; anchor l/c/r; wf = width factor
+const herW = (str, h) => [...String(str)].reduce((w, ch) => w + (HER[ch] || HER['?'])[0], 0) * h / 662;
+function romans(str, x, y, h, o = {}) {
+  const wf = o.wf || 1, s = h / 662, w = herW(str, h) * wf;
+  let pen = (o.a === 'c' ? x - w / 2 : o.a === 'r' ? x - w : x) - 189 * s * wf, d = '';
+  for (const ch of String(str)) {
+    const g = HER[ch] || HER['?'];
+    if (g[1]) for (const st of g[1].split('|')) { const n = st.split(',').map(Number); for (let i = 0; i < n.length; i += 2) d += (i ? 'L' : 'M') + f2(pen + n[i] * s * wf) + ' ' + f2(y - n[i + 1] * s); }
+    pen += g[0] * s * wf;
+  }
+  const rot = o.rot ? ` transform="rotate(${f2(-o.rot)} ${f2(x)} ${f2(y)})"` : '';
+  return d ? `<path d="${d}" fill="none" stroke="${o.c || '#000'}" stroke-width="${o.w || 0.13}" stroke-linecap="round" stroke-linejoin="round"${rot}/>` : '';
+}
+// width factor that makes a text fit in w (AutoCAD-style compression, never wider than 1)
+const fit = (str, h, w) => Math.max(0.4, Math.min(1, w / Math.max(herW(str, h), 1e-9)));
+function htext(str, x, y, h, o = {}) {
+  const wf = o.wf || 1, fam = o.f === 't' ? 'times' : 'helvetica', st = o.f === 't' ? ' font-style="italic"' : '';
+  const tf = wf !== 1 ? ` transform="translate(${f2(x)} 0) scale(${wf} 1) translate(${f2(-x)} 0)"` : '';
+  return `<text x="${f2(x)}" y="${f2(y)}" font-family="${fam}"${o.b ? ' font-weight="bold"' : ''}${st} font-size="${(h / 0.718).toFixed(3)}" fill="${o.c || '#000'}" text-anchor="${o.a === 'c' ? 'middle' : o.a === 'r' ? 'end' : 'start'}"${tf}>${esc(str)}</text>`;
+}
+// greedy word wrap measured with the Hershey widths
+function wrap(str, h, w) {
+  const out = []; let cur = '';
+  for (const word of String(str).split(/\s+/).filter(Boolean)) { const t = cur ? cur + ' ' + word : word; if (cur && herW(t, h) > w) { out.push(cur); cur = word; } else cur = t; }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// ---------- sheet ----------
+const pl = (p, a) => `<path d="M${p.map(q => f2(q[0]) + ' ' + f2(q[1])).join('L')}" fill="none" ${a}/>`;
+const rect = (x0, y0, x1, y1, w) => `<rect x="${f2(x0)}" y="${f2(y0)}" width="${f2(x1 - x0)}" height="${f2(y1 - y0)}" fill="none" stroke="#000" stroke-width="${w}"/>`;
+function tplSvg(g, dx, dy) {
+  let s = '';
+  for (const [c, rings] of g.fills.map(f => [f[0], f[1]])) s += `<path d="${rings.map(r => { let d = ''; for (let i = 0; i < r.length; i += 2) d += (i ? 'L' : 'M') + f2(r[i]) + ' ' + f2(r[i + 1]); return d + 'Z'; }).join('')}" fill="${c}" fill-rule="evenodd"/>`;
+  for (const [c, w, p] of g.lines) { let d = ''; for (let i = 0; i < p.length; i += 2) d += (i ? 'L' : 'M') + f2(p[i]) + ' ' + f2(p[i + 1]); s += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`; }
+  for (const [f, t, x, y, h, wf, a, c] of g.texts) s += f === 'r' ? romans(t, x, y, h, { c, wf, a }) : htext(t, x, y, h, { b: f !== 'h' || h < 0.6, f, wf, a, c });
+  return `<g transform="translate(${f2(dx)} ${f2(dy)})">${s}</g>`;
+}
+
+function build() {
+  const [Wmm, Hmm] = SIZES[$('size').value] || SIZES.A3;
+  const sf = Math.min(Wmm / 420, Hmm / 297), W = Wmm / sf, H = Hmm / sf;   // everything is laid out at A3 size and scaled by sf
+  const dx = W - 420, dy = H - 297;
+  const scale = Math.max(10, +$('scale').value || 200), k = 1000 / scale / sf;  // sheet units per metre
+  const fx = MAP.x0, fy = MAP.y0, fw = W - MAP.r - fx, fh = H - MAP.b - fy;
+  const sv = survey(pts);
+  const E = pts.map(q => q.e), N = pts.map(q => q.n), minE = Math.min(...E), maxE = Math.max(...E), minN = Math.min(...N), maxN = Math.max(...N);
+  const cE = (minE + maxE) / 2, cN = (minN + maxN) / 2;
+  const X = e => fx + fw / 2 + (e - cE) * k, Y = n => fy + fh / 2 - (n - cN) * k;
+  const step = (+$('cell').value || 10) * 10 / sf / k;        // metres per grid cell (10 cm on paper)
+  const T = [];                                               // layout texts, also for the AutoCAD script
+  const R = (t, x, y, h, o = {}) => { if (!String(t).trim()) return ''; T.push({ t, x, y, h, ...o }); return o.f === 'h' || o.f === 'b' ? htext(t, x, y, h, { ...o, b: o.f === 'b' }) : romans(t, x, y, h, o); };
+
+  // map: grid and coordinates (paper space, as in the original), polygon and its labels (model space)
+  let map = ''; const ve = [], vn = [], gridTxt = [];
+  for (let e = Math.ceil((cE - fw / 2 / k) / step) * step; X(e) <= fx + fw + 1e-6; e += step) {
+    const x = X(e); if (x < fx - 1e-6) continue; ve.push(x); map += pl([[x, fy], [x, fy + fh]], `stroke="${C.grid}" stroke-width="0.05"`);
+    if (x - 4 > fx && x + 1 < fx + fw) gridTxt.push({ t: String(Math.round(e)), x: x - 2.1 + 0.75, y: fy + fh - 7.2, rot: 90, a: 'c' });
+  }
+  for (let n = Math.ceil((cN - fh / 2 / k) / step) * step; Y(n) >= fy - 1e-6; n += step) {
+    const y = Y(n); if (y > fy + fh + 1e-6) continue; vn.push(y); map += pl([[fx, y], [fx + fw, y]], `stroke="${C.grid}" stroke-width="0.05"`);
+    if (y - 4 > fy && y + 1 < fy + fh) gridTxt.push({ t: String(Math.round(n)), x: fx + 7.9, y: y - 1.7 + 0.75, a: 'c' });
+  }
+  for (const g of gridTxt) map += romans(g.t, g.x, g.y, 1.5, { a: g.a, rot: g.rot, c: C.coord, w: 0.1 });
+
+  const P = pts.map(q => [X(q.e), Y(q.n)]), ccw = signedArea(pts) > 0, model = [];
+  map += `<path d="M${P.map(q => f2(q[0]) + ' ' + f2(q[1])).join('L')}Z" fill="none" stroke="${C.poly}" stroke-width="1.1" stroke-linejoin="round"/>`;
+  pts.forEach((q, i) => {   // vertex: small circle and its name outside the corner
+    const [x, y] = P[i], a = P[(i + P.length - 1) % P.length], b = P[(i + 1) % P.length];
+    const ua = [a[0] - x, a[1] - y], ub = [b[0] - x, b[1] - y], la = Math.hypot(...ua) || 1, lb = Math.hypot(...ub) || 1;
+    let bx = ua[0] / la + ub[0] / lb, by = ua[1] / la + ub[1] / lb, bl = Math.hypot(bx, by);
+    if (bl < 1e-6) { bx = -ub[1] / lb; by = ub[0] / lb; bl = 1; }
+    let ox = -bx / bl, oy = -by / bl;                                  // away from the inside of the corner
+    if (inPoly(x + ox * 2, y + oy * 2, P)) { ox = -ox; oy = -oy; }
+    map += `<circle cx="${f2(x)}" cy="${f2(y)}" r="0.9" fill="none" stroke="${C.vtx}" stroke-width="0.09"/>`;
+    const lx = x + ox * 3.4, ly = y + oy * 3.4 + 1.5;
+    map += htext(q.name, lx, ly, 3, { a: 'c', b: true });
+    model.push({ kind: 'vtx', t: q.name, x: lx, y: ly, h: 3 });
+  });
+  sv.sides.forEach((s, i) => {   // distance along each side, just inside the polygon, reading upwards
+    const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length], mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    let ang = Math.atan2(-(y2 - y1), x2 - x1) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1; let nx = -(y2 - y1) / len, ny = (x2 - x1) / len;   // a normal to the side
+    if (!inPoly(mx + nx * 2, my + ny * 2, P)) { nx = -nx; ny = -ny; }
+    const t = s.d.toFixed(2), h = 2.25, r = ang * Math.PI / 180, off = 1.4;
+    // baseline origin so the text's centre sits off the side by `off`
+    const cx = mx + nx * (off + h / 2), cy = my + ny * (off + h / 2), bx = cx + Math.sin(r) * h / 2, by = cy + Math.cos(r) * h / 2;
+    map += romans(t, bx, by, h, { a: 'c', rot: ang, c: C.dist, w: 0.15 });
+    model.push({ kind: 'dist', t, x: bx, y: by, h, rot: ang });
+  });
+  const lp = labelPoint(pts), lx = X(lp.e), ly = Y(lp.n);
+  const aTxt = 'AREA = ' + sv.area.toFixed(2) + ' m2' + (sv.area >= 10000 ? ' (' + (sv.area / 1e4).toFixed(4) + ' ha)' : ''), pTxt = 'PERIMETRO = ' + sv.per.toFixed(2) + ' ml.';
+  for (const [t, dy0, h, bold] of [[$('name').value.toUpperCase(), -3.6, 3, true], [aTxt, 0, 2.2], [pTxt, 3.6, 2.2]]) if (t.trim()) { map += htext(t, lx, ly + dy0 + h / 2, h, { a: 'c', b: bold }); model.push({ kind: bold ? 'vtx' : 'area', t, x: lx, y: ly + dy0 + h / 2, h }); }
+
+  // right column: "cuadro de datos técnicos" from the top, title block at the bottom
+  const cx0 = W - COL, cx1 = cx0 + 76.7, tbTop = 210.15 + dy;
+  const n = pts.length, avail = tbTop - 4 - fy - 3.7 - 4.7;
+  const rh = Math.min(2.78, avail / (n + 1)), ts = rh / 2.78;      // more vertices than fit: rows and text shrink together
+  const xs = CW.reduce((a, w) => (a.push(a[a.length - 1] + w), a), [cx0]);
+  let cu = '', y = fy;
+  const L = [];                                                     // lines of the cuadro: [x0, y0, x1, y1, w]
+  const tY = y + 3.7, hY = tY + 4.7, last = hY + rh * n, end = last + rh, bot = end + rh;   // title, header, rows, TOTAL, an empty strip as in the original
+  L.push([cx0, y, cx1, y, 0.25], [cx1, y, cx1, bot, 0.25], [cx1, bot, cx0, bot, 0.25], [cx0, bot, cx0, y, 0.25], [cx0, tY, cx1, tY, 0.18], [cx0, hY, cx1, hY, 0.09]);
+  for (let r = 1; r <= n; r++) L.push([cx0, hY + rh * r, cx1, hY + rh * r, 0.09]);
+  L.push([cx0, end, xs[4], end, 0.09]);
+  [[1, last], [2, end], [3, end], [4, end], [5, last]].forEach(([i, y1]) => L.push([xs[i], tY, xs[i], y1, 0.09]));
+  for (const [a, b, c, d, w] of L) cu += pl([[a, b], [c, d]], `stroke="#000" stroke-width="${w}"`);
+  cu += R('CUADRO DE DATOS TECNICOS (' + ($('datum').value.trim().toUpperCase() || 'WGS84') + ')', (cx0 + cx1) / 2, y + 2.65, 1.6, { a: 'c', f: 'b' });
+  const heads = ['VERTICE', 'LADO', 'DISTANCIA', 'ANG. INTERNO', 'ESTE (X)', 'NORTE (Y)'];
+  heads.forEach((t, i) => { const mx = (xs[i] + xs[i + 1]) / 2; cu += R(t, mx, i === 2 ? tY + 2.25 : tY + 2.85, 1.4 * Math.min(1, (CW[i] - 0.6) / (herW(t, 1.4) * 1.05)), { a: 'c', f: 'h' }); });
+  cu += R('(m)', (xs[2] + xs[3]) / 2, tY + 4.15, 1.35 * 0.85, { a: 'c', f: 'h' });
+  const th = 1.2 * ts;
+  pts.forEach((q, i) => {
+    const by = hY + rh * i + rh / 2 + th / 2, s = sv.sides[i];
+    const row = [q.name, s.from + '-' + s.to, s.d.toFixed(2), dms(sv.ang[i]), q.e.toFixed(4), q.n.toFixed(4)];
+    row.forEach((t, j) => { cu += R(t, (xs[j] + xs[j + 1]) / 2, by, th, { a: 'c', wf: fit(t, th, CW[j] - 0.8) }); });
+  });
+  const by = hY + rh * n + rh / 2 + th / 2;
+  cu += R('TOTAL', (xs[0] + xs[2]) / 2, by, th, { a: 'c' }) + R(sv.per.toFixed(2), (xs[2] + xs[3]) / 2, by, th, { a: 'c' }) + R(dms(sv.angSum), (xs[3] + xs[4]) / 2, by, th, { a: 'c' });
+
+  // title block values (positions from the original DWG; y is the baseline)
+  const up = s => String(s).trim().toUpperCase(), O = (x, y) => [x + dx, y + dy];
+  let tb = '';
+  const V = (t, x, y, h, w, o = {}) => { const [px, py] = O(x, y); return R(t, px, py, h, { wf: fit(t, h, w), ...o }); };
+  const title = up($('title').value) || 'PLANO PERIMETRICO';
+  tb += V(title, 365.75, 213.13, 2.08, 74, { a: 'c', f: 'b' });
+  tb += V('ESCALA 1:' + scale, 365.75, 216.45, 1.67, 74, { a: 'c', f: 'b' });
+  const dist = up($('dist').value);
+  tb += V(dist, 349.33, 224.73, 1.5, 25);
+  tb += V(up($('prov').value), 349.67, 228.74, 1.5, 25);
+  tb += V(up($('dep').value), 349.78, 232.94, 1.5, 25);
+  tb += V(up($('date').value), 385.22, 224.75, 1.5, 18.5);
+  tb += V('1/' + scale, 386.34, 232.43, 1.7, 17.5);
+  tb += V(up($('datum').value), 340.06, 259.4, 1.5, 12);
+  tb += V(up($('projn').value), 369.86, 259.36, 1.5, 9.5);
+  tb += V((+$('zone').value || 18) + ($('hemi').value === 'S' ? ' SUR' : ' NORTE'), 386.6, 259.55, 1.5, 15.5);
+  tb += V(up($('code').value), 392.73, 270.88 + 1.75, 3.5, 22, { a: 'c', f: 'h', wf: 0.75 * Math.min(1, 22 / (herW(up($('code').value), 3.5) * 1.15 || 1)) });
+  tb += V(up($('sheetNo').value), 397.61, 275.07, 1.2, 9);
+  // notes: header + numbered list with a hanging indent, shrunk if it doesn't fit its box (between y 234.55 and 254.55)
+  const notes = $('notes').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  let nh = 1.5, lines;
+  for (;;) { lines = []; notes.forEach((t, i) => wrap(up(t), nh, 72.2 - 2.65).forEach((l, j) => lines.push([j ? '' : (i + 1) + '.', l]))); if ((lines.length + 2) * nh * 1.667 <= 19.3 || nh < 0.8) break; nh -= 0.05; }
+  tb += V('NOTAS GENERALES', 329.0, 234.55 + 0.6 + nh, nh, 74);
+  lines.forEach(([num, l], i) => { const yy = 234.55 + 0.6 + nh + (i + 2) * nh * 1.667; if (num) tb += V(num, 329.0, yy, nh, 3); tb += V(l, 329.0 + 2.65, yy, nh, 72.2 - 2.65); });
+
+  const svg = `<rect width="${f2(W)}" height="${f2(H)}" fill="#fff"/>`
+    + `<defs><clipPath id="mapclip"><rect x="${f2(fx)}" y="${f2(fy)}" width="${f2(fw)}" height="${f2(fh)}"/></clipPath></defs>`
+    + `<g clip-path="url(#mapclip)">${map}</g>`
+    + rect(5.3, 10.25, W - 5.3, H - 10.25, 0.25) + rect(10.6, 15.55, W - 10.6, H - 15.55, 0.188) + rect(fx, fy, fx + fw, fy + fh, 0.25)
+    + tplSvg(TPL.north, dx, 0) + tplSvg(TPL.panel, dx, dy) + cu + tb;
+
+  // the largest standard scale at which the polygon (with room for its labels) fits the map window
+  const need = Math.max((maxE - minE) * 1000 / sf / (fw - 24), (maxN - minN) * 1000 / sf / (fh - 24));
+  const best = SCALES.find(s => s >= need) || Math.ceil(need / 1000) * 1000;
+  return { svg, W, H, Wmm, Hmm, sf, k, scale, best, fits: need <= scale, sv, rh, ts, cad: { fx, fy, fw, fh, cE, cN, ve, vn, gridTxt, T, L, model, dx, dy, X, Y } };
+}
+
+// ---------- UI ----------
+let last = null, timer = 0, busy = false, cancelReq = false, lastGen = null, ptsId = 0;
+const CANCEL = new Error('cancel');
+const dataKey = () => ptsId + '|' + FIELDS.filter(k => k !== 'coords').map(k => $(k).value).join('|');
+// work that can take a while shows a bar with Cancelar; the form stays locked so the result can't come out mixed
+function working(on, text) {
+  busy = on; cancelReq = false; $('fs').disabled = on; $('prog').classList.toggle('hide', !on);
+  if (on) { $('dlmsg').textContent = text; $('cancel').focus(); }
+}
+$('cancel').addEventListener('click', () => { cancelReq = true; $('dlmsg').textContent = 'Cancelando…'; });
+function ask(text, ok, fn) {
+  $('askTxt').textContent = text; $('askOk').textContent = ok;
+  $('askOk').onclick = () => { $('ask').classList.add('hide'); fn(); };
+  $('ask').classList.remove('hide'); $('askOk').focus();
+}
+$('askNo').onclick = () => $('ask').classList.add('hide');
+const linkBtn = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = txt; b.onclick = fn; return b; };
+function render() {
+  clearTimeout(timer); save();
+  const msg = $('msg'), st = $('stats');
+  const stale = lastGen && lastGen.key !== dataKey();
+  $('stale').classList.toggle('hide', !stale);
+  if (stale) { $('stale').replaceChildren(`Cambiaste datos después de descargar el ${lastGen.kind === 'pdf' ? 'PDF' : 'script'}: ese archivo ya no coincide. `, linkBtn('Regenerar', () => run(lastGen.kind))); $('dlmsg').textContent = ''; }
+  if (pts.length < 3) { $('dl').disabled = $('scr').disabled = true; return; }
+  try {
+    last = build();
+    const sv = $('sheet'); sv.setAttribute('viewBox', `0 0 ${f2(last.W)} ${f2(last.H)}`); sv.innerHTML = last.svg;
+    st.replaceChildren();
+    const stat = (k, v) => { const d = document.createElement('div'); const x = document.createElement('b'); x.textContent = v; d.append(x, k); st.append(d); };
+    stat('Área', fmt(last.sv.area) + ' m²'); stat('Perímetro', fmt(last.sv.per) + ' m'); stat('Vértices', pts.length); stat('Escala', '1:' + last.scale); stat('Hoja', $('size').value);
+    msg.replaceChildren(); msg.className = 'msg';
+    const use = linkBtn('Usar 1:' + last.best, () => { $('scale').value = last.best; render(); });
+    if (!last.fits) { msg.className = 'msg warn'; msg.append(`El polígono no entra bien en la hoja a 1:${last.scale}. La escala que le queda es 1:${last.best}. `, use); }
+    else if (last.best < last.scale) msg.append(`Cabe. Entraría también a 1:${last.best}, más grande. `, use);
+    else msg.textContent = 'El polígono cabe en la hoja.';
+    if (last.ts < 0.999) msg.append(` Son ${pts.length} vértices: achiqué las filas del cuadro de datos técnicos al ${Math.round(last.ts * 100)} % para que entren.`);
+    if (last.ts < 0.5) { msg.className = 'msg warn'; msg.append(' Así quedan muy chicas: usa una hoja más grande.'); }
+    $('dl').disabled = $('scr').disabled = busy;
+  } catch (e) { msg.className = 'msg warn'; msg.textContent = 'No se pudo dibujar: ' + e.message; }
+}
+async function setPts(p, source) {
+  pts = p; ptsId++; lastGen = null;
+  const tr = $('ubiTxt');
+  try { const loc = await ubigeo(p); if (loc) { $('dist').value = loc.dist; $('prov').value = loc.prov; $('dep').value = loc.dep; tr.textContent = 'Ubicación detectada (límites INEI). Puedes corregirla.'; } else tr.textContent = 'No encontré el distrito (¿coordenadas fuera del Perú o de otra zona UTM?). Complétalo a mano.'; }
+  catch (e) { tr.textContent = 'No se pudo detectar el distrito. Complétalo a mano.'; }
+  const b = (pts = p, build()); $('scale').value = b.best;           // a new polygon starts at the scale that fits
+  $('coords').value = p.map(q => `${q.name} ${q.e.toFixed(4)} ${q.n.toFixed(4)}`).join('\n');
+  render();
+  if (source) { const m = $('msg'); m.prepend(source + ' '); }
+}
+$('useTxt').addEventListener('click', () => {
+  const p = parseCoords($('coords').value);
+  if (p.length < 3) { $('msg').className = 'msg warn'; $('msg').textContent = 'Necesito al menos 3 vértices con Este (6 cifras) y Norte (7 cifras), uno por fila.'; return; }
+  $('pickBox').classList.add('hide'); setPts(p, `Leí ${p.length} vértices.`);
+});
+$('pick').addEventListener('change', () => { const c = cands[+$('pick').value]; if (c) setPts(c.p.map(q => ({ ...q })), ''); });
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f || busy) return;
+  const m = $('msg'); m.className = 'msg'; $('rmFile').classList.remove('hide');
+  try {
+    if (/\.(txt|csv)$/i.test(f.name)) { $('coords').value = await f.text(); $('pickBox').classList.add('hide'); $('useTxt').click(); return; }
+    m.textContent = 'Leyendo el dibujo…';
+    working(true, 'Leyendo el dibujo… (la primera vez carga el lector de DWG, unos 8 MB)');
+    let found;
+    try { found = await readCad(f); } finally { const c = cancelReq; working(false); if (c) throw CANCEL; }
+    cands = found;
+    if (!cands.length) throw new Error('No encontré ningún polígono cerrado (polilínea) en el Model del archivo.');
+    $('pick').replaceChildren(...cands.map((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `Capa ${c.layer} · ${c.p.length} vértices · ${fmt(c.area)} m²`; return o; }));
+    $('pickBox').classList.toggle('hide', cands.length < 2);
+    await setPts(cands[0].p.map(q => ({ ...q })), `Polígono de la capa ${cands[0].layer}${cands.length > 1 ? ` (hay ${cands.length} en el archivo; puedes elegir otro)` : ''}.`);
+  } catch (err) {
+    if (err === CANCEL) { clearFile(); $('dlmsg').textContent = 'Lectura cancelada.'; return; }
+    m.className = 'msg warn'; m.textContent = (err.message || String(err)) + ' Puedes quitar el archivo y probar con otro, o pegar las coordenadas.';
+  }
+});
+function clearFile() {
+  $('file').value = ''; $('rmFile').classList.add('hide'); $('pickBox').classList.add('hide'); cands = [];
+}
+function clearAll() {
+  clearFile(); pts = []; ptsId++; lastGen = null; last = null;
+  $('sheet').innerHTML = ''; $('stats').replaceChildren(); $('dlmsg').textContent = ''; $('ask').classList.add('hide'); $('stale').classList.add('hide');
+  $('msg').className = 'msg'; $('msg').textContent = 'Sube un DWG o DXF, o pega las coordenadas, para ver el plano.';
+  render();
+}
+// like the KMZ page: removes the file and its polygon, keeps the title block data
+$('rmFile').addEventListener('click', () => { $('coords').value = ''; clearAll(); });
+// the company's data (logo, Elaborado por) lives in the template and never changes; only this project's data is cleared
+$('reset').addEventListener('click', () => ask('Se quitará el polígono y se borrarán los datos del plano (coordenadas, distritos, provincia, departamento, fecha, notas, lámina). Escala y hoja vuelven a 1:200 en A3. El logo y los datos de la empresa no cambian.', 'Sí, reiniciar', () => {
+  for (const k of FIELDS) { const el = $(k); el.value = el.tagName === 'SELECT' ? ([...el.options].find(o => o.defaultSelected) || el.options[0]).value : el.defaultValue; }
+  const d = new Date(); $('date').value = MESES[d.getMonth()] + ' ' + d.getFullYear();
+  $('ubiTxt').textContent = 'Distritos, provincia y departamento se completan solos con el polígono (límites INEI).';
+  clearAll();
+}));
+$('f').addEventListener('input', e => { if (e.target.type === 'file' || e.target.id === 'coords') return save(); clearTimeout(timer); timer = setTimeout(render, 300); });
+$('f').addEventListener('change', e => { if (e.target.tagName === 'SELECT' && e.target.id !== 'pick') render(); });
+
+// ---------- PDF ----------
+async function makePdf(b) {
+  const doc = new jspdf.jsPDF({ orientation: 'l', unit: 'mm', format: [b.Wmm, b.Hmm] });
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', `0 0 ${f2(b.W)} ${f2(b.H)}`); el.innerHTML = b.svg;
+  await doc.svg(el, { x: 0, y: 0, width: b.Wmm, height: b.Hmm });
+  return doc;
+}
+
+// ---------- AutoCAD script (AutoLISP entmake, immune to OSNAP) ----------
+// Model: polygon, vertices, distances and area in UTM metres. "Layout1": frame, cuadro, title block, grid and a locked viewport at scale.
+function makeScript(b) {
+  const c = b.cad, sf = b.sf, k = b.k, Lx = [], n4 = v => v.toFixed(4), R = v => Number.isInteger(v) ? v + '.0' : String(v);
+  const str = t => String(t).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/°/g, '%%d').replace(/[^\x20-\x7e]/g, ch => '\\\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  const col = h => `(420 . ${parseInt(h.slice(1), 16)})`;
+  const P = (x, y) => [x * sf, (b.H - y) * sf];                       // sheet units (y down) -> paper mm (y up)
+  const M = (x, y) => [c.cE + (x - c.fx - c.fw / 2) / k, c.cN - (y - c.fy - c.fh / 2) / k];   // sheet units -> UTM metres
+  const lay = (nm, cl, lw) => Lx.push(`(if (not (tblsearch "LAYER" "${nm}")) (entmake '((0 . "LAYER")(100 . "AcDbSymbolTableRecord")(100 . "AcDbLayerTableRecord")(2 . "${nm}")(70 . 0)(62 . ${cl})(6 . "Continuous")${lw != null ? `(370 . ${lw})` : ''})))`);
+  const style = (nm, f, w = 1) => Lx.push(`(entmake '((0 . "STYLE")(100 . "AcDbSymbolTableRecord")(100 . "AcDbTextStyleTableRecord")(2 . "${nm}")(70 . 0)(40 . 0.0)(41 . ${R(w)})(50 . 0.0)(71 . 0)(42 . 2.5)(3 . "${f}")(4 . "")))`);
+  const line = (layer, a, d, extra = '') => Lx.push(`(entmake '((0 . "LINE")(8 . "${layer}")${extra}(10 ${n4(a[0])} ${n4(a[1])} 0.0)(11 ${n4(d[0])} ${n4(d[1])} 0.0)))`);
+  const pline = (layer, p, closed, w = 0, extra = '') => { const o = []; for (let i = 0; i < p.length; i += 8) o.push(p.slice(i, i + 8).map(q => `(10 ${n4(q[0])} ${n4(q[1])})`).join('')); Lx.push(`(entmake '((0 . "LWPOLYLINE")(100 . "AcDbEntity")(8 . "${layer}")${extra}(100 . "AcDbPolyline")(90 . ${p.length})(70 . ${closed ? 1 : 0})(43 . ${n4(w)})`, ...o, '))'); };
+  // a = l/c/r; the point is the baseline point of that alignment
+  const text = (layer, x, y, h, t, o = {}) => { if (!String(t).trim()) return; const al = o.a === 'c' ? 1 : o.a === 'r' ? 2 : 0; Lx.push(`(entmake '((0 . "TEXT")(8 . "${layer}")(7 . "${o.st || 'GEO_ROMANS'}")${o.c ? col(o.c) : ''}(10 ${n4(x)} ${n4(y)} 0.0)(40 . ${n4(h)})(41 . ${n4(o.wf || 1)})(1 . "${str(t)}")(50 . ${n4((o.rot || 0) * Math.PI / 180)})${al ? `(72 . ${al})(11 ${n4(x)} ${n4(y)} 0.0)` : ''}))`); };
+  const stOf = f => f === 'b' ? 'GEO_ARIAL_N' : f === 'h' ? 'GEO_ARIAL' : f === 't' ? 'GEO_ROMANT' : 'GEO_ROMANS';
+  const block = (name, g, ox, oy) => {          // template part, relative to its anchor (ox, oy in sheet units of the A3 original), paper mm
+    const Q = (x, y) => [x - ox, oy - y];
+    Lx.push(`(if (not (tblsearch "BLOCK" "${name}")) (progn (entmake '((0 . "BLOCK")(2 . "${name}")(70 . 0)(10 0.0 0.0 0.0)))`);
+    for (const [cl, , tri] of g.fills) for (let i = 0; i < tri.length; i += 6) { const [a, bb, d, e, f, h] = [Q(tri[i], tri[i + 1]), Q(tri[i + 2], tri[i + 3]), Q(tri[i + 4], tri[i + 5])].flat().map(v => n4(v)); Lx.push(`(entmake '((0 . "SOLID")(8 . "0")${col(cl)}(10 ${a} ${bb} 0.0)(11 ${d} ${e} 0.0)(12 ${f} ${h} 0.0)(13 ${f} ${h} 0.0)))`); }
+    for (const [cl, w, p] of g.lines) { const q = []; for (let i = 0; i < p.length; i += 2) q.push(Q(p[i], p[i + 1])); pline('0', q, false, 0, col(cl) + `(370 . ${Math.round(w * 100)})`); }
+    for (const [f, t, x, y, h, wf, a, cl] of g.texts) { const [px, py] = Q(x, y); text('0', px, py, h, t, { st: stOf(f === 'r' ? 'r' : f === 't' ? 't' : 'b'), wf, a: a === 'c' ? 'c' : 'l', c: cl }); }
+    Lx.push(`(entmake '((0 . "ENDBLK")))))`);
+  };
+
+  Lx.push('(vl-load-com)', '(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")', '(setq geoOs (getvar "OSMODE") geoLcv (getvar "LAYOUTCREATEVIEWPORT") geoCl (getvar "CLAYER"))', '(setvar "OSMODE" 0)');
+  lay('PERIMETRO', 1); lay('VERTICES', 18); lay('DISTANCIA', 6, 15); lay('MEMBRETE', 7); lay('GRILLA', 8, 5); lay('COORD', 18); lay('DATOS_TECNICOS', 7, 9);
+  style('GEO_ROMANS', 'romans.shx'); style('GEO_ROMANT', 'romant.shx'); style('GEO_ARIAL', 'arial.ttf'); style('GEO_ARIAL_N', 'arialbd.ttf');
+  // model space
+  pline('PERIMETRO', pts.map(q => [q.e, q.n]), true, 1.1 / k);
+  for (const q of pts) Lx.push(`(entmake '((0 . "CIRCLE")(8 . "VERTICES")(10 ${n4(q.e)} ${n4(q.n)} 0.0)(40 . ${n4(0.9 / k)})))`);
+  for (const m of c.model) { const [x, y] = M(m.x, m.y); text(m.kind === 'dist' ? 'DISTANCIA' : 'VERTICES', x, y, m.h / k, m.t, { a: 'c', rot: m.rot || 0, st: m.kind === 'dist' ? 'GEO_ROMANS' : m.kind === 'vtx' ? 'GEO_ARIAL_N' : 'GEO_ARIAL' }); }
+  Lx.push('(command "_.ZOOM" "_E")');
+
+  block('GEOMATICA_PP_MEMBRETE', TPL.panel, 420, 297); block('GEOMATICA_PP_NORTE', TPL.north, 420, 297);
+  // "Layout1" as in the company's drawings; AutoCAD's empty Layout1/Layout2 (or one this script made, all on MEMBRETE/GRILLA/COORD) are replaced
+  Lx.push('(defun geoVacio (n / ss i e ok) (setq ok T) (if (setq ss (ssget "_X" (list (cons 410 n)))) (repeat (setq i (sslength ss)) (setq e (entget (ssname ss (setq i (1- i))))) (if (not (or (= (cdr (assoc 0 e)) "VIEWPORT") (member (cdr (assoc 8 e)) (list "MEMBRETE" "GRILLA" "COORD" "DATOS_TECNICOS")))) (setq ok nil)))) ok)',
+    '(if (member "GEOMATICA_TMP" (layoutlist)) (command "_.-LAYOUT" "_Delete" "GEOMATICA_TMP"))',
+    '(setvar "LAYOUTCREATEVIEWPORT" 0)', '(command "_.-LAYOUT" "_New" "GEOMATICA_TMP")', '(setvar "LAYOUTCREATEVIEWPORT" geoLcv)',
+    '(foreach n (list "Layout1" "Layout2") (if (and (member n (layoutlist)) (geoVacio n)) (command "_.-LAYOUT" "_Delete" n)))',
+    '(setq geoLay (if (member "Layout1" (layoutlist)) "PLANO PERIMETRICO" "Layout1"))',
+    '(command "_.-LAYOUT" "_Rename" "GEOMATICA_TMP" geoLay)', '(setvar "CTAB" geoLay)',
+    '(defun geoTry (f a / r) (setq r (vl-catch-all-apply f a)) (if (vl-catch-all-error-p r) (progn (command) (princ (strcat "\\nGEOMATICA aviso: " (vl-catch-all-error-message r))) (if (/= (getvar "CVPORT") 1) (command "_.PSPACE")) nil) T))',
+    '(defun geoOk (e vx vy vh / d c tg) (setq d (entget e) c (cdr (assoc 12 d)) tg (cdr (assoc 17 d))) (and c tg (< (abs (- (+ (car c) (car tg)) vx)) 0.05) (< (abs (- (+ (cadr c) (cadr tg)) vy)) 0.05) (< (abs (- (cdr (assoc 45 d)) vh)) (* 0.01 vh))))',
+    '(defun geoVp1 (e vx vy sc) (command "_.MSPACE") (setvar "CVPORT" (cdr (assoc 69 (entget e)))) (command "_.ZOOM" "_C" (list vx vy) (strcat (rtos sc 2 8) "XP")) (command "_.PSPACE"))',
+    '(defun geoVp2 (e vx vy sc / ad vp) (setq ad (vla-get-ActiveDocument (vlax-get-acad-object)) vp (vlax-ename->vla-object e)) (vla-put-MSpace ad :vlax-true) (vla-put-ActivePViewport ad vp) (vla-ZoomCenter (vlax-get-acad-object) (vlax-3d-point vx vy 0.0) 1.0) (vla-put-MSpace ad :vlax-false) (vla-put-CustomScale vp sc))',
+    '(defun geoLock (e) (vla-put-DisplayLocked (vlax-ename->vla-object e) :vlax-true))',
+    '(defun geoPs () (if (/= (getvar "CVPORT") 1) (command "_.PSPACE")))',
+    '(defun geovp (x1 y1 x2 y2 vx vy sc / e0 e vh) (setq vh (/ (- y2 y1) sc)) (geoPs) (command "_.ZOOM" "_W" (list x1 y1) (list x2 y2)) (setvar "CLAYER" "MEMBRETE") (setq e0 (entlast)) (command "_.MVIEW" (list x1 y1) (list x2 y2)) (setq e (entlast)) (if (and e (not (equal e e0)) (= (cdr (assoc 0 (entget e))) "VIEWPORT")) (progn (geoTry (quote geoVp1) (list e vx vy sc)) (if (not (geoOk e vx vy vh)) (geoTry (quote geoVp2) (list e vx vy sc))) (geoPs) (if (geoOk e vx vy vh) (progn (geoTry (quote geoLock) (list e)) (princ "\\nGEOMATICA: ventana a escala lista")) (princ "\\nGEOMATICA aviso: la ventana no quedo a escala, revisala"))) (princ "\\nGEOMATICA aviso: no se pudo crear la ventana")))',
+    '(geoPs)');
+  const rectP = (x0, y0, x1, y1, w) => pline('MEMBRETE', [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], true, w * sf);
+  rectP(5.3, 10.25, b.W - 5.3, b.H - 10.25, 0); rectP(10.6, 15.55, b.W - 10.6, b.H - 15.55, 0.188); rectP(c.fx, c.fy, c.fx + c.fw, c.fy + c.fh, 0);
+  for (const [name, at] of [['GEOMATICA_PP_MEMBRETE', [b.W * sf, 0]], ['GEOMATICA_PP_NORTE', [b.W * sf, (b.H - 297) * sf]]])
+    Lx.push(`(entmake '((0 . "INSERT")(8 . "MEMBRETE")(2 . "${name}")(10 ${n4(at[0])} ${n4(at[1])} 0.0)(41 . ${n4(sf)})(42 . ${n4(sf)})(43 . ${n4(sf)})))`);
+  for (const x of c.ve) line('GRILLA', P(x, c.fy), P(x, c.fy + c.fh));
+  for (const y of c.vn) line('GRILLA', P(c.fx, y), P(c.fx + c.fw, y));
+  for (const g of c.gridTxt) { const [x, y] = P(g.x, g.y); text('COORD', x, y, 1.5 * sf, g.t, { a: 'c', rot: g.rot || 0, st: 'GEO_ROMANS' }); }
+  for (const [x0, y0, x1, y1, w] of c.L) line('DATOS_TECNICOS', P(x0, y0), P(x1, y1), `(370 . ${Math.round(w * 100)})`);
+  for (const t of c.T) { const [x, y] = P(t.x, t.y); text('MEMBRETE', x, y, t.h * sf, t.t, { a: t.a, wf: t.wf, rot: t.rot, st: stOf(t.f || 'r') }); }
+  const [x1, y1] = P(c.fx, c.fy + c.fh), [x2, y2] = P(c.fx + c.fw, c.fy);
+  Lx.push(`(geoTry (quote geovp) (list ${n4(x1)} ${n4(y1)} ${n4(x2)} ${n4(y2)} ${n4(c.cE)} ${n4(c.cN)} ${(sf * k).toPrecision(10)}))`);
+  Lx.push('(setvar "CLAYER" geoCl)', '(setvar "OSMODE" geoOs)', '(command "_.ZOOM" "_E")', '(princ)');
+  return Lx.join('\r\n') + '\r\n';
+}
+
+// ---------- downloads ----------
+let downloads = null;
+const STANDALONE = !(window.claude && claude.use);
+if (!STANDALONE) claude.use('downloads').then(d => { downloads = d; }).catch(() => {});
+else { $('scrHint').textContent = 'Ejecútalo'; $('tabs').classList.remove('hide'); $('scr').textContent = 'Descargar script para AutoCAD (.scr)'; }
+if (STANDALONE) downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } };
+async function run(kind) {
+  if (busy || pts.length < 3) return;
+  const m = $('dlmsg');
+  if (!downloads) { m.textContent = 'La descarga no está disponible en esta vista. Abre la página en claude.ai.'; return; }
+  $('ask').classList.add('hide'); $('stale').classList.add('hide');
+  working(true, kind === 'pdf' ? 'Generando PDF…' : 'Generando script…');
+  const key = dataKey();
+  try {
+    await new Promise(r => setTimeout(r, 0));
+    const b = build(), name = ($('code').value + ' ' + ($('dist').value || 'plano perimetrico')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'plano perimetrico';
+    const data = kind === 'pdf' ? (await makePdf(b)).output('blob') : makeScript(b);
+    if (cancelReq) throw CANCEL;
+    $('prog').classList.add('hide'); m.textContent = 'Guardando…';
+    await downloads.save({ filename: name + (kind === 'pdf' ? '.pdf' : STANDALONE ? ' script AutoCAD.scr' : ' script AutoCAD.txt'), data });
+    lastGen = { kind, key };
+    m.textContent = kind === 'pdf' ? 'PDF guardado. Imprímelo a tamaño real (100 %), sin "ajustar a la página".' : 'Script guardado. En AutoCAD: cámbiale la extensión a .scr, escribe SCRIPT y elígelo. El plano queda en "Layout1".';
+  } catch (err) {
+    m.textContent = err === CANCEL ? 'Generación cancelada.' : err && err.code === 'declined' ? 'Descarga cancelada.' : 'No se pudo guardar (' + (err && (err.code || err.message) || 'error') + ').';
+  } finally { working(false); render(); }
+}
+$('f').addEventListener('submit', e => { e.preventDefault(); run('pdf'); });
+$('scr').addEventListener('click', () => run('script'));
+window.__pp = { clearAll, parseCoords, readCad, build, makeScript, makePdf, survey, setPts, pts: () => pts }; // used by tests
+if (parseCoords($('coords').value).length >= 3) { pts = parseCoords($('coords').value); render(); }
+}
+</script>
+</body>
+</html>

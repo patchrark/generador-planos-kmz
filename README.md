@@ -10,6 +10,12 @@ Distrito, provincia y departamento se completan solos con los límites distrital
 
 Todo se calcula en el navegador: el KMZ no se sube a ningún servidor.
 
+## Plano perimétrico
+
+La pestaña **Plano perimétrico** (`perimetrico/`) es una página aparte, que no comparte estado con la del KMZ. A partir de las coordenadas UTM del polígono, o de un DWG/DXF con el polígono dibujado, calcula área, perímetro, distancias y ángulos internos, arma el cuadro de datos técnicos y el cuadro de título del plano perimétrico de la empresa (A3, sin cuadro de localización), y descarga el PDF o un script de AutoCAD (Model con el polígono, Layout1 con la lámina y su ventana a escala). En A2, A1 y A0 toda la lámina se escala desde A3.
+
+`perimetrico/index.html` se genera con `perimetrico/fuente/build.py` desde `perimetrico/fuente/src.html` y `tpl.json` (marco, cuadro, logo y norte sacados del DWG original con `tpl.py`). El DWG/DXF se lee en el navegador con [LibreDWG](https://www.gnu.org/software/libredwg/) compilado a WebAssembly ([@mlightcad/libredwg-web](https://github.com/mlightcad/libredwg-web) 0.9.11, sin cambios, en `perimetrico/lib/`), que se distribuye bajo la licencia GPL-3.0 (`perimetrico/lib/COPYING`); su código fuente está en esos enlaces.
+
 ## Uso
 
 Abre `index.html` (o la página de GitHub Pages del repositorio), sube el KMZ, elige escala y hoja, completa el cuadro de título y descarga. Imprime el PDF al 100 %, sin "ajustar a la página".
