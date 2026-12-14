@@ -485,7 +485,7 @@ function makeScript(list) {
     L.push(`(entmake '((0 . "ENDBLK")))`);
   };
 
-  L.push('(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")', '(setq geoOs (getvar "OSMODE") geoLcv (getvar "LAYOUTCREATEVIEWPORT") geoCl (getvar "CLAYER"))', '(setvar "OSMODE" 0)');
+  L.push('(vl-load-com)', '(setvar "CMDECHO" 0)', '(setvar "CTAB" "Model")', '(setq geoOs (getvar "OSMODE") geoLcv (getvar "LAYOUTCREATEVIEWPORT") geoCl (getvar "CLAYER"))', '(setvar "OSMODE" 0)');
   lay('0POLIGONO WGS84', 2); lay('GRILLA', 8); lay('COORD', 7); lay('MEMBRETE', 7); if (list.length > 1) lay('LAMINAS', 6);
   style('GEO_ROMANS', 'romans.shx'); style('GEO_ARIAL_N', 'arialbd.ttf');
   for (const r of U) pline('0POLIGONO WGS84', r);
@@ -505,11 +505,19 @@ function makeScript(list) {
     '(foreach n (list "Layout1" "Layout2" "LAMINAS GEOMATICA") (if (and (member n (layoutlist)) (geoVacio n)) (command "_.-LAYOUT" "_Delete" n)))',
     '(setq geoLay (if (member "Layout1" (layoutlist)) "LAMINAS GEOMATICA" "Layout1"))',
     '(command "_.-LAYOUT" "_Rename" "GEOMATICA_TMP" geoLay)', '(setvar "CTAB" geoLay)', '(setvar "MAXACTVP" 64)',
-    // one viewport per sheet with plain commands (MVIEW, MSPACE + CVPORT, ZOOM Center nXP, MVIEW Lock): the ActiveX route stopped after the first sheet
-    '(defun geovp (x1 y1 x2 y2 vx vy sc / e) (command "_.ZOOM" "_W" (list x1 y1) (list x2 y2)) (setvar "CLAYER" "MEMBRETE") (command "_.MVIEW" (list x1 y1) (list x2 y2)) (setq e (entlast)) (command "_.MSPACE") (setvar "CVPORT" (cdr (assoc 69 (entget e)))) (command "_.ZOOM" "_C" (list vx vy) (strcat (rtos sc 2 12) "XP")) (command "_.PSPACE") (command "_.MVIEW" "_Lock" "_ON" e ""))');
+    // one viewport per sheet. Every step is guarded: a failure is reported in the command history (F2) and the next sheet still runs.
+    // The view is set with MSPACE + CVPORT + ZOOM Center nXP; if the check finds it off-centre, the ActiveX route is tried as well.
+    '(defun geoTry (f a / r) (setq r (vl-catch-all-apply f a)) (if (vl-catch-all-error-p r) (progn (command) (princ (strcat "\\nGEOMATICA aviso: " (vl-catch-all-error-message r))) (if (/= (getvar "CVPORT") 1) (command "_.PSPACE")) nil) T))',
+    '(defun geoOk (e vx vy vh / d c tg) (setq d (entget e) c (cdr (assoc 12 d)) tg (cdr (assoc 17 d))) (and c tg (< (abs (- (+ (car c) (car tg)) vx)) 0.5) (< (abs (- (+ (cadr c) (cadr tg)) vy)) 0.5) (< (abs (- (cdr (assoc 45 d)) vh)) (* 0.01 vh))))',
+    '(defun geoVp1 (e vx vy sc) (command "_.MSPACE") (setvar "CVPORT" (cdr (assoc 69 (entget e)))) (command "_.ZOOM" "_C" (list vx vy) (strcat (rtos sc 2 8) "XP")) (command "_.PSPACE"))',
+    '(defun geoVp2 (e vx vy sc / ad vp) (setq ad (vla-get-ActiveDocument (vlax-get-acad-object)) vp (vlax-ename->vla-object e)) (vla-put-MSpace ad :vlax-true) (vla-put-ActivePViewport ad vp) (vla-ZoomCenter (vlax-get-acad-object) (vlax-3d-point vx vy 0.0) 1.0) (vla-put-MSpace ad :vlax-false) (vla-put-CustomScale vp sc))',
+    '(defun geoLock (e) (vla-put-DisplayLocked (vlax-ename->vla-object e) :vlax-true))',
+    '(defun geovp (n x1 y1 x2 y2 vx vy sc / e0 e vh) (setq vh (/ (- y2 y1) sc)) (geoPs) (command "_.ZOOM" "_W" (list x1 y1) (list x2 y2)) (setvar "CLAYER" "MEMBRETE") (setq e0 (entlast)) (command "_.MVIEW" (list x1 y1) (list x2 y2)) (setq e (entlast)) (if (and e (not (equal e e0)) (= (cdr (assoc 0 (entget e))) "VIEWPORT")) (progn (geoTry (quote geoVp1) (list e vx vy sc)) (if (not (geoOk e vx vy vh)) (geoTry (quote geoVp2) (list e vx vy sc))) (geoPs) (if (geoOk e vx vy vh) (progn (geoTry (quote geoLock) (list e)) (setq geoN (1+ geoN)) (princ (strcat "\\nGEOMATICA lamina " n " lista"))) (princ (strcat "\\nGEOMATICA lamina " n ": la ventana no quedo centrada")))) (princ (strcat "\\nGEOMATICA lamina " n ": no se pudo crear la ventana"))))',
+    '(defun geoPs () (if (/= (getvar "CVPORT") 1) (command "_.PSPACE")))', '(setq geoN 0)');
   const cols = Math.ceil(Math.sqrt(list.length)), gap = 50;
   list.forEach((b, i) => {
     const c = b.cad, u = 25.4 / 72 * c.sf, ox = (i % cols) * (c.Wmm + gap), oy = -Math.floor(i / cols) * (c.Hmm + gap);
+    L.push('(geoPs)');
     const P = (x, y) => [ox + x * u, oy + (c.H - y) * u];          // A1 points (y down) -> paper mm (y up)
     const frame = (x0, y0, x1, y1, w) => pline('MEMBRETE', [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], w * u);
     frame(15.3, 29.9, c.W - 15.7, c.H - 28.8, 0.72); frame(43.0, 57.7, c.W - 43.6, c.H - 56.6, 1.1); frame(c.fx, c.fy, c.fx + c.fw, c.fy + c.fh, 1.0);
@@ -517,9 +525,10 @@ function makeScript(list) {
       L.push(`(entmake '((0 . "INSERT")(8 . "MEMBRETE")(2 . "${name}")(10 ${n4(at[0])} ${n4(at[1])} 0.0)(41 . ${n4(u)})(42 . ${n4(u)})(43 . ${n4(u)})))`);
     for (const [kind, t, x, y, h, wf] of c.texts) { const [px, py] = P(x, y); text('MEMBRETE', px, py, h * u, t, 0, kind === 'b' ? 'GEO_ARIAL_N' : 'GEO_ROMANS', kind === 'b', wf); }
     const [x1, y1] = P(c.fx, c.fy + c.fh), [x2, y2] = P(c.fx + c.fw, c.fy);
-    L.push(`(geovp ${n4(x1)} ${n4(y1)} ${n4(x2)} ${n4(y2)} ${n4(c.cE)} ${n4(c.cN)} ${(u * c.k).toPrecision(10)})`);
+    L.push(`(geoTry (quote geovp) (list "${str(c.lam)}" ${n4(x1)} ${n4(y1)} ${n4(x2)} ${n4(y2)} ${n4(c.cE)} ${n4(c.cN)} ${(u * c.k).toPrecision(10)}))`);
   });
-  if (list.length > 1) L.push('(command "_.VPLAYER" "_Freeze" "LAMINAS" "_All" "")');
+  if (list.length > 1) L.push('(geoPs)', '(command "_.VPLAYER" "_Freeze" "LAMINAS" "_All" "")');
+  L.push(`(princ (strcat "\\nGEOMATICA: " (itoa geoN) " de ${list.length} laminas con su ventana a escala"))`);
   L.push('(setvar "CLAYER" geoCl)', '(setvar "OSMODE" geoOs)', '(command "_.ZOOM" "_E")', '(princ)');
   return L.join('\r\n') + '\r\n';
 }
